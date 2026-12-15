@@ -26,12 +26,14 @@ local function Click(id)
 end
 
 local function TestGameData()
-    V.assert(#GameData.fish == 20, "20 种鱼")
+    V.assert(#GameData.fish == 40, "40 种鱼")
     V.assert(#GameData.locations == 4, "4 个钓点")
     V.assert(#GameData.rods == 5, "5 根钓竿")
     V.assert(#GameData.lines == 4 and #GameData.hooks == 4 and #GameData.floats == 4, "线/钩/浮标各 4 种")
     V.assert(#GameData.baits == 5, "5 种鱼饵")
-    V.assert(#GameData.achievements == 8, "8 个成就")
+    V.assert(#GameData.achievements == 10, "10 个成就")
+    V.assert(#GameData.mutations == 4, "4 种变异")
+    V.assert(#GameData.rarityOrder == 7, "7 档稀有度")
     for _, fish in ipairs(GameData.fish) do
         V.assert(fish.weightMin and fish.weightMax and fish.weightMax >= fish.weightMin, "重量范围合法：" .. fish.id)
         V.assert(GameData.rarityLabel[fish.rarity] ~= nil, "稀有度有效：" .. fish.id)
@@ -90,7 +92,7 @@ local function TestPlayerState()
     V.assert(player:BaitAmount("bread") == 0, "未成交数量为 0")
     V.assert(not player:BuyOrEquipLine("strong_line"), "金币不足时买鱼线被拒绝")
     -- 加金币后再买
-    player:Earn(1000)
+    player:Earn(5000)
     V.assert(player:BuyBait("bread", 3), "有金币买 3 个面包")
     V.assert(player:BaitAmount("bread") == 3, "买 3 个面包饵")
     V.assert(player:ConsumeBait("bread") and player:BaitAmount("bread") == 2, "消耗 1 个饵")
@@ -98,6 +100,15 @@ local function TestPlayerState()
     -- 装备
     V.assert(player:BuyOrEquipLine("strong_line") and player.equippedLine == "strong_line", "买并装备强力鱼线")
     V.assert(player:BuyOrEquipHook("sharp_hook") and player.equippedHook == "sharp_hook", "买并装备锋利鱼钩")
+    -- 钓竿强化
+    V.assert(player:GetRodEnhance("bamboo") == 0, "初始强化 0 级")
+    V.assert(player:EnhanceRod("bamboo") and player:GetRodEnhance("bamboo") == 1, "强化 1 级")
+    V.assert(player:EnhanceRod("bamboo") and player:GetRodEnhance("bamboo") == 2, "强化 2 级")
+    -- 变异记录
+    player:RecordMutation("carp", "shiny")
+    player:RecordMutation("carp", "golden")
+    V.assert(player:GetBestMutation("carp") == "golden", "保留最高稀有变异")
+    V.assert(player.caughtMutation, "标记已钓到变异鱼")
     -- 背包与卖鱼
     player:AddToInventory({ fishId = "carp", name = "鲤鱼", rarity = "common", weight = 2.0, value = 20 })
     player:AddToInventory({ fishId = "koi", name = "锦鲤", rarity = "legendary", weight = 1.5, value = 400 })
@@ -111,6 +122,7 @@ local function TestPlayerState()
     player:RecordCaught("carp")
     player:CheckAchievements()
     V.assert(player:HasAchievement("first_catch"), "首钓成就达成")
+    V.assert(player:HasAchievement("mutation"), "变异成就达成")
 end
 
 V.atFrame(10, function()
