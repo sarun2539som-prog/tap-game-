@@ -1,0 +1,26 @@
+{
+  "$schema": "../schemas/project.schema.json",
+  "project_id": "m_fishing_placeholder",
+  "author": {
+    "id": "0"
+  },
+  "entry": "main.lua",
+  "version": "1.0.0",
+  "taptap_publish": {
+    "title": "钓鱼大师",
+    "description": "抛竿、等鱼上钩、看准绿区收线的休闲钓鱼小游戏，含普通、稀有、传说三种稀有度鱼种。",
+    "category": "casual",
+    "screen_orientation": "portrait",
+    "collection_type": "sce",
+    "trial_note": "",
+    "app_platforms": "1,2",
+    "app_id": 0,
+    "developer_id": 0,
+    "miniapp_id": ""
+  },
+  "assets": {
+    "icon": "",
+    "screenshots": [],
+    "promotional_image": ""
+  }
+}
