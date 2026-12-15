@@ -26,8 +26,8 @@ local function Click(id)
 end
 
 local function TestGameData()
-    V.assert(#GameData.fish == 40, "40 种鱼")
-    V.assert(#GameData.locations == 4, "4 个钓点")
+    V.assert(#GameData.fish == 60, "60 种鱼")
+    V.assert(#GameData.locations == 6, "6 个钓点")
     V.assert(#GameData.rods == 5, "5 根钓竿")
     V.assert(#GameData.lines == 4 and #GameData.hooks == 4 and #GameData.floats == 4, "线/钩/浮标各 4 种")
     V.assert(#GameData.baits == 5, "5 种鱼饵")

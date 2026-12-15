@@ -75,6 +75,28 @@ GameData.fish = {
     { id = "giant_octopus",    name = "巨型章鱼", rarity = "epic",      value = 280,  stamina = 8,  speed = 0.73, zoneSize = 0.15, struggle = 1.2, weightMin = 10.0, weightMax = 40.0 },
     { id = "giant_squid",      name = "大王乌贼", rarity = "legendary", value = 800,  stamina = 10, speed = 0.88, zoneSize = 0.13, struggle = 0.9, weightMin = 50.0, weightMax = 300.0 },
     { id = "leviathan",        name = "利维坦",   rarity = "mythic",    value = 2000, stamina = 12, speed = 0.92, zoneSize = 0.11, struggle = 0.8, weightMin = 100.0, weightMax = 500.0 },
+    -- 沼泽
+    { id = "loach",            name = "泥鳅",     rarity = "common",    value = 11,   stamina = 3,  speed = 0.40, zoneSize = 0.28, struggle = 2.3, weightMin = 0.05, weightMax = 0.2 },
+    { id = "ricefish",         name = "青鳉",     rarity = "common",    value = 10,   stamina = 3,  speed = 0.38, zoneSize = 0.29, struggle = 2.4, weightMin = 0.01, weightMax = 0.05 },
+    { id = "swamp_eel",        name = "黄鳝",     rarity = "uncommon",  value = 35,   stamina = 4,  speed = 0.50, zoneSize = 0.24, struggle = 1.9, weightMin = 0.2, weightMax = 1.0 },
+    { id = "bullfrog",         name = "牛蛙",     rarity = "uncommon",  value = 30,   stamina = 4,  speed = 0.46, zoneSize = 0.25, struggle = 2.0, weightMin = 0.2, weightMax = 0.8 },
+    { id = "mudskipper",       name = "弹涂鱼",   rarity = "rare",      value = 75,   stamina = 5,  speed = 0.58, zoneSize = 0.20, struggle = 1.6, weightMin = 0.1, weightMax = 0.5 },
+    { id = "water_snake",      name = "水蛇",     rarity = "rare",      value = 85,   stamina = 5,  speed = 0.60, zoneSize = 0.19, struggle = 1.6, weightMin = 1.0, weightMax = 4.0 },
+    { id = "giant_eel",        name = "巨鳗",     rarity = "epic",      value = 160,  stamina = 7,  speed = 0.66, zoneSize = 0.18, struggle = 1.4, weightMin = 3.0, weightMax = 12.0 },
+    { id = "alligator_gar",    name = "鳄雀鳝",   rarity = "epic",      value = 200,  stamina = 7,  speed = 0.68, zoneSize = 0.17, struggle = 1.3, weightMin = 5.0, weightMax = 20.0 },
+    { id = "swamp_dragon",     name = "沼龙",     rarity = "legendary", value = 520,  stamina = 9,  speed = 0.82, zoneSize = 0.14, struggle = 1.0, weightMin = 10.0, weightMax = 40.0 },
+    { id = "bog_guardian",     name = "沼泽守护者", rarity = "secret",  value = 2800, stamina = 13, speed = 0.90, zoneSize = 0.10, struggle = 0.7, weightMin = 20.0, weightMax = 60.0 },
+    -- 冰湖
+    { id = "arctic_char",      name = "北极红点鲑", rarity = "common",  value = 18,   stamina = 4,  speed = 0.45, zoneSize = 0.27, struggle = 2.0, weightMin = 0.5, weightMax = 2.0 },
+    { id = "whitefish",        name = "白鲑",     rarity = "common",    value = 16,   stamina = 4,  speed = 0.44, zoneSize = 0.27, struggle = 2.1, weightMin = 0.5, weightMax = 2.5 },
+    { id = "grayling",         name = "茴鱼",     rarity = "uncommon",  value = 42,   stamina = 5,  speed = 0.52, zoneSize = 0.23, struggle = 1.8, weightMin = 0.3, weightMax = 1.5 },
+    { id = "burbot",           name = "江鳕",     rarity = "uncommon",  value = 48,   stamina = 5,  speed = 0.55, zoneSize = 0.22, struggle = 1.7, weightMin = 1.0, weightMax = 4.0 },
+    { id = "salmon",           name = "鲑鱼",     rarity = "rare",      value = 100,  stamina = 6,  speed = 0.62, zoneSize = 0.19, struggle = 1.5, weightMin = 2.0, weightMax = 8.0 },
+    { id = "trout",            name = "鳟鱼",     rarity = "rare",      value = 95,   stamina = 6,  speed = 0.60, zoneSize = 0.20, struggle = 1.5, weightMin = 1.0, weightMax = 5.0 },
+    { id = "pike",             name = "白斑狗鱼", rarity = "epic",      value = 190,  stamina = 7,  speed = 0.70, zoneSize = 0.17, struggle = 1.3, weightMin = 3.0, weightMax = 15.0 },
+    { id = "sturgeon",         name = "鲟鱼",     rarity = "epic",      value = 240,  stamina = 8,  speed = 0.68, zoneSize = 0.16, struggle = 1.2, weightMin = 20.0, weightMax = 80.0 },
+    { id = "ice_dragonfish",   name = "冰龙鱼",   rarity = "legendary", value = 650,  stamina = 9,  speed = 0.84, zoneSize = 0.14, struggle = 1.0, weightMin = 5.0, weightMax = 20.0 },
+    { id = "frost_leviathan",  name = "霜巨人",   rarity = "mythic",    value = 2200, stamina = 12, speed = 0.90, zoneSize = 0.11, struggle = 0.8, weightMin = 100.0, weightMax = 400.0 },
 }
 
 -- 场地（钓点）
@@ -114,6 +136,24 @@ GameData.locations = {
         { id = "sunfish", weight = 25 }, { id = "manta_ray", weight = 22 },
         { id = "shark", weight = 10 }, { id = "giant_octopus", weight = 9 },
         { id = "giant_squid", weight = 2 }, { id = "leviathan", weight = 0.4 },
+      } },
+    { id = "swamp", name = "沼泽", unlockCost = 1000, desc = "湿气氤氲的沼泽，藏着隐秘的生灵。",
+      theme = { bg = {28, 40, 34, 255}, water = {48, 74, 52, 255} },
+      fish = {
+        { id = "loach", weight = 100 }, { id = "ricefish", weight = 100 },
+        { id = "swamp_eel", weight = 55 }, { id = "bullfrog", weight = 55 },
+        { id = "mudskipper", weight = 25 }, { id = "water_snake", weight = 22 },
+        { id = "giant_eel", weight = 10 }, { id = "alligator_gar", weight = 9 },
+        { id = "swamp_dragon", weight = 2 }, { id = "bog_guardian", weight = 0.25 },
+      } },
+    { id = "ice_lake", name = "冰湖", unlockCost = 2500, desc = "冰封的湖面，鱼都更有韧性。",
+      theme = { bg = {22, 44, 64, 255}, water = {36, 72, 110, 255} },
+      fish = {
+        { id = "arctic_char", weight = 100 }, { id = "whitefish", weight = 100 },
+        { id = "grayling", weight = 55 }, { id = "burbot", weight = 55 },
+        { id = "salmon", weight = 25 }, { id = "trout", weight = 22 },
+        { id = "pike", weight = 10 }, { id = "sturgeon", weight = 9 },
+        { id = "ice_dragonfish", weight = 2 }, { id = "frost_leviathan", weight = 0.4 },
       } },
 }
 
@@ -171,12 +211,12 @@ GameData.achievements = {
     { id = "first_catch", name = "初出茅庐", desc = "钓到第一只鱼", reward = 50 },
     { id = "catch_10",    name = "钓鱼达人", desc = "钓到 10 种鱼", reward = 200 },
     { id = "catch_25",    name = "百鱼斩",   desc = "钓到 25 种鱼", reward = 800 },
-    { id = "catch_all",   name = "全图鉴",   desc = "钓到全部 40 种鱼", reward = 5000 },
+    { id = "catch_all",   name = "全图鉴",   desc = "钓到全部 60 种鱼", reward = 6000 },
     { id = "legendary",   name = "传说渔夫", desc = "钓到一只传说鱼", reward = 500 },
     { id = "mutation",    name = "变异猎手", desc = "钓到一只变异鱼", reward = 300 },
     { id = "big_fish",    name = "大家伙",   desc = "钓到 20 斤以上的鱼", reward = 300 },
     { id = "rich",        name = "小富翁",   desc = "累计金币达到 5000", reward = 1000 },
-    { id = "unlock_all",  name = "走遍四海", desc = "解锁全部 4 个钓点", reward = 800 },
+    { id = "unlock_all",  name = "走遍四海", desc = "解锁全部 6 个钓点", reward = 1000 },
     { id = "rod_master",  name = "装备大师", desc = "拥有全部 5 根钓竿", reward = 1500 },
 }
 
