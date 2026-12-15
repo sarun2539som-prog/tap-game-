@@ -1,12 +1,11 @@
 -- 钓鱼游戏入口。基于 urhox-libs/UI 构建界面；FishingSession 承载单局规则，
--- PlayerState 承载进度，SaveLoad/Weather/Leaderboard 提供存档、天气、排行榜。
+-- PlayerState 承载进度，SaveLoad/Weather 提供存档、天气。
 local UI = require("urhox-libs/UI")
 local GameData = require("GameData")
 local PlayerState = require("PlayerState")
 local FishingSession = require("FishingSession")
 local SaveLoad = require("SaveLoad")
 local Weather = require("Weather")
-local Leaderboard = require("Leaderboard")
 
 local C = {
     bg = {26, 48, 74, 255}, water = {38, 88, 132, 255},
@@ -34,9 +33,6 @@ local session = FishingSession.New()
 local root = nil
 local screen = "home"
 local shopTab = "rod"
-local leaderboardTab = "maxWeight"
-local leaderboardData = nil
-local leaderboardLoading = false
 local showTutorial = false
 local lastAchievements = {}
 local toast = nil
@@ -109,14 +105,10 @@ local function GoCollection() screen = "collection"; rebuild = true end
 local function GoInventory() screen = "inventory"; rebuild = true end
 local function GoAchievements() screen = "achievements"; rebuild = true end
 local function GoSettings() screen = "settings"; rebuild = true end
-local function GoLeaderboard()
-    screen = "leaderboard"; leaderboardTab = "maxWeight"; leaderboardData = nil; leaderboardLoading = true; rebuild = true
-    Leaderboard.GetRankList(Leaderboard.keys[leaderboardTab], 10, function(rankList)
-        leaderboardData = rankList or {}
-        leaderboardLoading = false
-        rebuild = true
-    end)
+local function GoRecords()
+    screen = "records"; rebuild = true
 end
+local function GoAquarium() screen = "aquarium"; rebuild = true end
 
 local function BeginFishing(locationId)
     player:SelectLocation(locationId)
@@ -179,7 +171,6 @@ local function DoReel()
                 weight = session.weight, value = session.caughtValue, mutation = session.mutation,
             })
             lastAchievements = player:CheckAchievements()
-            Leaderboard.Update(player)
             Vibrate("medium")
             SaveNow()
         end
@@ -217,9 +208,33 @@ local function SellAll()
     if total > 0 then
         toast = "卖出 " .. total .. " 金币"
         lastAchievements = player:CheckAchievements()
-        Leaderboard.Update(player)
         SaveNow()
         rebuild = true
+    end
+end
+
+local function ShowFish(index)
+    if player:AddToAquarium(index) then
+        toast = "已放入水族箱"
+        SaveNow(); rebuild = true
+    else
+        toast = "水族箱已满"
+        rebuild = true
+    end
+end
+
+local function SellOne(index)
+    local value = player:SellFish(index)
+    if value > 0 then
+        toast = "卖出 " .. value .. " 金币"
+        lastAchievements = player:CheckAchievements()
+        SaveNow(); rebuild = true
+    end
+end
+
+local function RemoveFish(index)
+    if player:RemoveFromAquarium(index) then
+        SaveNow(); rebuild = true
     end
 end
 
@@ -260,13 +275,14 @@ local function Home()
         Label("图鉴 " .. player:CaughtCount() .. " / " .. player:TotalFish() .. " · 背包 " .. player:InventoryCount() .. " / " .. INVENTORY_CAPACITY, 11, C.sub, { textAlign = "center" }),
         UI.Panel { width = "100%", marginTop = 6, children = { Button("去 钓 鱼", "go-fish", GoLocations) } },
         UI.Panel { width = "100%", children = { Button("背 包 卖 鱼", "go-inventory", GoInventory, true) } },
+        UI.Panel { width = "100%", children = { Button("水 族 箱", "go-aquarium", GoAquarium, true) } },
         UI.Panel { width = "100%", children = { Button("商 店", "go-shop", GoShop, true) } },
         Row({
             UI.Panel { flexGrow = 1, children = { Button("图鉴", "go-collection", GoCollection, true) } },
             UI.Panel { flexGrow = 1, children = { Button("成就", "go-achievements", GoAchievements, true) } },
         }, 8),
         Row({
-            UI.Panel { flexGrow = 1, children = { Button("排行", "go-leaderboard", GoLeaderboard, true) } },
+            UI.Panel { flexGrow = 1, children = { Button("记录", "go-records", GoRecords, true) } },
             UI.Panel { flexGrow = 1, children = { Button("设置", "go-settings", GoSettings, true) } },
         }, 8),
         toast and Label(toast, 10.5, C.accent, { textAlign = "center", marginTop = 4 }) or nil,
@@ -430,12 +446,19 @@ local function Inventory()
         Label("容量 " .. player:InventoryCount() .. " / " .. INVENTORY_CAPACITY .. " · 总价值 " .. player:InventoryValue() .. " 金币", 11, C.sub, { textAlign = "center" }),
     }
     for i, entry in ipairs(player.inventory) do
-        children[#children + 1] = Row({
+        local info = Row({
             Label(entry.name, 12, C.ink, { whiteSpace = "nowrap" }),
             Label(GameData.rarityLabel[entry.rarity] or "", 10, RARITY_COLOR[entry.rarity] or C.sub, { whiteSpace = "nowrap" }),
             Label(entry.weight .. " 斤", 10, C.sub, { whiteSpace = "nowrap" }),
             Label(entry.value .. " 金币", 10, C.accent, { whiteSpace = "nowrap" }),
         }, 8)
+        local buttons = Row({
+            UI.Panel { flexGrow = 1, children = { Button("展示", "show-" .. i, function() ShowFish(i) end, true) } },
+            UI.Panel { flexGrow = 1, children = { Button("卖出", "sell-" .. i, function() SellOne(i) end, true) } },
+        }, 8)
+        children[#children + 1] = UI.Panel { width = "100%", padding = 12, gap = 8,
+            backgroundColor = C.paper2, borderWidth = 1, borderColor = C.line, borderRadius = 3,
+            children = { info, buttons } }
     end
     if player:InventoryCount() == 0 then
         children[#children + 1] = Label("背包还是空的，去钓鱼吧", 11, C.sub, { textAlign = "center", marginTop = 8 })
@@ -443,6 +466,31 @@ local function Inventory()
     if player:InventoryCount() > 0 then
         children[#children + 1] = UI.Panel { width = "100%", marginTop = 6,
             children = { Button("全 部 卖 出", "sell-all", SellAll) } }
+    end
+    children[#children + 1] = UI.Panel { width = "100%", marginTop = 4, children = { Button("返 回", "back-home", GoHome, true) } }
+    return UI.Panel { width = "100%", gap = 8, children = children }
+end
+
+local function AquariumScreen()
+    local children = {
+        Label("水族箱", 18, C.ink, { fontWeight = "bold", textAlign = "center" }),
+        Label("展示 " .. player:AquariumCount() .. " / " .. PlayerState.AQUARIUM_CAPACITY, 11, C.sub, { textAlign = "center" }),
+    }
+    for i, entry in ipairs(player.aquarium) do
+        local row = {
+            Label(entry.name, 12, C.ink, { whiteSpace = "nowrap" }),
+            Label(GameData.rarityLabel[entry.rarity] or "", 10, RARITY_COLOR[entry.rarity] or C.sub, { whiteSpace = "nowrap" }),
+            Label(entry.weight .. " 斤", 10, C.sub, { whiteSpace = "nowrap" }),
+        }
+        if entry.mutation and entry.mutation ~= "normal" and GameData.mutationById[entry.mutation] then
+            row[#row + 1] = Label(GameData.mutationById[entry.mutation].name, 10, MUTATION_COLOR[entry.mutation], { whiteSpace = "nowrap" })
+        end
+        children[#children + 1] = UI.Panel { width = "100%", padding = 12, gap = 8,
+            backgroundColor = C.paper2, borderWidth = 1, borderColor = C.line, borderRadius = 3,
+            children = { Row(row, 8), Button("放回背包", "remove-" .. i, function() RemoveFish(i) end, true) } }
+    end
+    if player:AquariumCount() == 0 then
+        children[#children + 1] = Label("水族箱还是空的，把稀有鱼展示进来吧", 11, C.sub, { textAlign = "center", marginTop = 8 })
     end
     children[#children + 1] = UI.Panel { width = "100%", marginTop = 4, children = { Button("返 回", "back-home", GoHome, true) } }
     return UI.Panel { width = "100%", gap = 8, children = children }
@@ -466,37 +514,31 @@ local function Achievements()
     return UI.Panel { width = "100%", gap = 6, children = children }
 end
 
-local function LeaderboardScreen()
+local function RecordsScreen()
     local children = {
-        Label("排行榜", 18, C.ink, { fontWeight = "bold", textAlign = "center" }),
-        Row({
-            ShopTab("最大鱼", "maxWeight"), ShopTab("图鉴", "collection"), ShopTab("价值", "totalValue"),
-        }, 6),
+        Label("我的记录", 18, C.ink, { fontWeight = "bold", textAlign = "center" }),
+        Label("本机历史最佳成绩", 11, C.sub, { textAlign = "center" }),
     }
-    if not Leaderboard.IsAvailable() then
-        children[#children + 1] = Label("排行榜需要在 TapTap 登录后使用", 11, C.sub, { textAlign = "center", marginTop = 8 })
-    elseif leaderboardLoading then
-        children[#children + 1] = Label("加载中…", 11, C.sub, { textAlign = "center", marginTop = 8 })
-    elseif leaderboardData and #leaderboardData > 0 then
-        local key = Leaderboard.keys[leaderboardTab]
-        for i, item in ipairs(leaderboardData) do
-            local raw = item.iscore and item.iscore[key] or 0
-            local valueText
-            if leaderboardTab == "maxWeight" then
-                valueText = (raw / 100) .. " 斤"
-            elseif leaderboardTab == "collection" then
-                valueText = raw .. " 种"
-            else
-                valueText = raw .. " 金币"
-            end
-            children[#children + 1] = Row({
-                Label("#" .. i, 12, i == 1 and C.accent or C.ink, { whiteSpace = "nowrap" }),
-                Label("用户 " .. tostring(item.userId), 11, C.sub, { whiteSpace = "nowrap" }),
-                Label(valueText, 12, C.ink, { whiteSpace = "nowrap" }),
-            }, 10)
+    local bestMutationName = "无"
+    local bestRank = 0
+    for _, mutationId in pairs(player.bestMutation) do
+        local rank = GameData.mutationRank[mutationId] or 0
+        if rank > bestRank and GameData.mutationById[mutationId] then
+            bestRank = rank
+            bestMutationName = GameData.mutationById[mutationId].name
         end
-    else
-        children[#children + 1] = Label("暂无上榜数据", 11, C.sub, { textAlign = "center", marginTop = 8 })
+    end
+    local records = {
+        { "最大鱼", player.maxWeightEver .. " 斤" },
+        { "图鉴完成", player:CaughtCount() .. " / " .. player:TotalFish() .. " 种" },
+        { "累计金币", player.totalEarned .. " 金币" },
+        { "成就达成", player:AchievementCount() .. " / " .. #GameData.achievements },
+        { "最高变异", bestMutationName },
+    }
+    for _, record in ipairs(records) do
+        children[#children + 1] = UI.Panel { width = "100%", padding = 14, gap = 4,
+            backgroundColor = C.paper2, borderWidth = 1, borderColor = C.line, borderRadius = 3,
+            children = { Label(record[1], 11, C.sub, {}), Label(record[2], 16, C.ink, { fontWeight = "bold" }) } }
     end
     children[#children + 1] = UI.Panel { width = "100%", marginTop = 4, children = { Button("返 回", "back-home", GoHome, true) } }
     return UI.Panel { width = "100%", gap = 8, children = children }
@@ -619,8 +661,9 @@ local function CreateUI()
     elseif screen == "shop" then content = Shop()
     elseif screen == "collection" then content = Collection()
     elseif screen == "inventory" then content = Inventory()
+    elseif screen == "aquarium" then content = AquariumScreen()
     elseif screen == "achievements" then content = Achievements()
-    elseif screen == "leaderboard" then content = LeaderboardScreen()
+    elseif screen == "records" then content = RecordsScreen()
     elseif screen == "settings" then content = Settings()
     elseif screen == "fishing" then content = Fishing()
     elseif screen == "reeling" then content = Reeling()

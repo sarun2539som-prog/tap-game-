@@ -28,6 +28,7 @@ function PlayerState.New()
     self.caughtMutation = false
     self.bestMutation = {} -- fishId -> 最高变异 id
     self.inventory = {}
+    self.aquarium = {}
     self.unlockedAchievements = {}
     self.seenTutorial = false
     self.vibration = true
@@ -176,6 +177,25 @@ function PlayerState:InventoryValue()
     local total = 0
     for _, entry in ipairs(self.inventory) do total = total + entry.value end
     return total
+end
+
+-- 水族箱展示（单机收藏）
+PlayerState.AQUARIUM_CAPACITY = 20
+function PlayerState:AquariumCount() return #self.aquarium end
+function PlayerState:AddToAquarium(index)
+    local entry = self.inventory[index]
+    if not entry then return false end
+    if #self.aquarium >= PlayerState.AQUARIUM_CAPACITY then return false end
+    table.remove(self.inventory, index)
+    table.insert(self.aquarium, entry)
+    return true
+end
+function PlayerState:RemoveFromAquarium(index)
+    local entry = self.aquarium[index]
+    if not entry then return false end
+    table.remove(self.aquarium, index)
+    table.insert(self.inventory, entry)
+    return true
 end
 
 -- 成就
