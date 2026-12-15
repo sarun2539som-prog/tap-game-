@@ -29,6 +29,7 @@ function PlayerState.New()
     self.bestMutation = {} -- fishId -> 最高变异 id
     self.inventory = {}
     self.aquarium = {}
+    self.collectionRewards = {} -- locationId -> true（已领取集齐奖励）
     self.unlockedAchievements = {}
     self.seenTutorial = false
     self.vibration = true
@@ -141,6 +142,37 @@ function PlayerState:CaughtCount()
     return count
 end
 function PlayerState:TotalFish() return #GameData.fish end
+
+-- 图鉴集齐奖励
+function PlayerState:LocationCaughtCount(locationId)
+    local location = GameData.locationById[locationId]
+    if not location then return 0 end
+    local count = 0
+    for _, entry in ipairs(location.fish) do
+        if self:HasCaught(entry.id) then count = count + 1 end
+    end
+    return count
+end
+function PlayerState:IsCollectionComplete(locationId)
+    local location = GameData.locationById[locationId]
+    if not location then return false end
+    return self:LocationCaughtCount(locationId) >= #location.fish
+end
+function PlayerState:HasClaimedCollectionReward(locationId)
+    return self.collectionRewards[locationId] == true
+end
+--- 检查所有已集齐但未领奖的钓点，发奖并返回新领奖的钓点列表。
+function PlayerState:CheckCollectionRewards()
+    local claimed = {}
+    for _, location in ipairs(GameData.locations) do
+        if not self:HasClaimedCollectionReward(location.id) and self:IsCollectionComplete(location.id) then
+            self.collectionRewards[location.id] = true
+            self:Earn(location.completeReward)
+            claimed[#claimed + 1] = location
+        end
+    end
+    return claimed
+end
 function PlayerState:RecordWeight(fishId, weight)
     if weight > (self.maxWeight[fishId] or 0) then self.maxWeight[fishId] = weight end
     if weight > self.maxWeightEver then self.maxWeightEver = weight end

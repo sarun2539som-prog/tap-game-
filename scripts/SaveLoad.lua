@@ -11,7 +11,7 @@ local FIELDS = {
     "equippedRod", "equippedLine", "equippedHook", "equippedFloat", "equippedBait",
     "baitCount", "rodEnhance", "selectedLocation", "unlockedLocations",
     "caught", "maxWeight", "maxWeightEver", "caughtLegendary", "caughtMutation", "bestMutation",
-    "inventory", "aquarium", "unlockedAchievements", "seenTutorial", "vibration",
+    "inventory", "aquarium", "collectionRewards", "unlockedAchievements", "seenTutorial", "vibration",
 }
 
 --- 保存玩家状态，返回是否成功。
