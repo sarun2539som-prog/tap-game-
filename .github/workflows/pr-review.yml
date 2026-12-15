@@ -1,0 +1,76 @@
+﻿name: PR Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  review:
+    name: review
+    runs-on: ubuntu-latest
+    steps:
+      - name: Review pull request
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: pr.number,
+              per_page: 100,
+            });
+            const secretPatterns = [
+              { name: "GitHub token", re: /\b(ghp_|gho_|github_pat_)[A-Za-z0-9_]{20,}\b/ },
+              { name: "云服务访问密钥", re: /\bAKIA[0-9A-Z]{16}\b/ },
+              { name: "私钥", re: /-----BEGIN (?:RSA |OPENSSH |EC )?PRIVATE KEY-----/ },
+              { name: "通用密钥赋值", re: /(?:api[_-]?key|secret|password|token)\s*[:=]\s*['\"][^'\"]{8,}['\"]/i },
+            ];
+            const sensitiveNames = /(^|\/)(\.env|pat\.json|jwt\.json|credentials\.json)(\.|$)/i;
+            const blockers = [];
+            const warnings = [];
+            for (const file of files) {
+              if (sensitiveNames.test(file.filename)) {
+                blockers.push(`\`${file.filename}\` 看起来是凭证或环境文件，不应提交。`);
+              }
+              if ((file.size || 0) > 5 * 1024 * 1024) {
+                warnings.push(`\`${file.filename}\` 超过 5 MB，请确认是否必须放进 Git。`);
+              }
+              const patch = file.patch || "";
+              for (const pattern of secretPatterns) {
+                if (pattern.re.test(patch)) {
+                  blockers.push(`\`${file.filename}\` 的改动里发现疑似${pattern.name}。`);
+                }
+              }
+            }
+            const bodyText = (pr.body || "").trim();
+            if (bodyText.length < 10) {
+              warnings.push("Pull Request 说明过短。请写明这次改了什么、如何验证。");
+            }
+            const changed = files.map((file) => `- \`${file.filename}\`（${file.status}，+${file.additions}/-${file.deletions}）`).join("\n");
+            const section = (title, items) => items.length ? `### ${title}\n${items.map((item) => `- ${item}`).join("\n")}\n` : "";
+            const verdict = blockers.length ? "需要修改后再合并。" : "没有发现会阻止合并的问题。";
+            const body = [
+              "自动审查完成。这是结构检查，不判断玩法设计。",
+              "",
+              section("必须处理", blockers),
+              section("建议确认", warnings),
+              "### 变更文件",
+              changed || "- 没有检测到文件变更",
+              "",
+              verdict,
+            ].filter(Boolean).join("\n");
+            await github.rest.pulls.createReview({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: pr.number,
+              event: blockers.length ? "REQUEST_CHANGES" : "COMMENT",
+              body,
+            });
+            if (blockers.length) {
+              core.setFailed(blockers.join(" "));
+            }

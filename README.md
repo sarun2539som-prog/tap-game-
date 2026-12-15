@@ -14,3 +14,7 @@
 2. 打开 Pull Request，目标分支选择 `main`。
 3. 等待检查和审阅。
 4. 合并进 `main`，然后删除分支。
+
+## 自动审查
+
+每个 Pull Request 都会由 GitHub Actions 以 `github-actions[bot]` 的身份运行 `PR Review`。它检查疑似密钥、凭证文件和过大的文件，并在 Pull Request 里留下审查意见。发现疑似密钥时，这项检查失败。
