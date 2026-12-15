@@ -1,5 +1,5 @@
--- 玩家动态状态：金币、拥有的钓竿/鱼饵、当前装备、图鉴、已解锁场地。纯逻辑，无引擎依赖。
--- 当前为内存状态（重启重置），存档后续接入。
+-- 玩家动态状态：金币、装备、图鉴、成就、背包、设置。纯逻辑，无引擎依赖。
+-- 存档由 SaveLoad 模块负责序列化/反序列化本模块的字段。
 local GameData = require("GameData")
 
 local PlayerState = {}
@@ -8,34 +8,42 @@ PlayerState.__index = PlayerState
 function PlayerState.New()
     local self = setmetatable({}, PlayerState)
     self.coins = 60
+    self.totalEarned = 0
     self.ownedRods = { bamboo = true }
-    self.ownedBaits = { worm = true }
+    self.ownedLines = { basic_line = true }
+    self.ownedHooks = { basic_hook = true }
+    self.ownedFloats = { basic_float = true }
     self.equippedRod = "bamboo"
+    self.equippedLine = "basic_line"
+    self.equippedHook = "basic_hook"
+    self.equippedFloat = "basic_float"
     self.equippedBait = "worm"
+    self.baitCount = {} -- baitId -> number；worm 不限量
     self.selectedLocation = "lake"
     self.unlockedLocations = { lake = true }
     self.caught = {} -- fishId -> true
+    self.maxWeight = {} -- fishId -> 最大重量（斤）
+    self.maxWeightEver = 0
+    self.caughtLegendary = false
+    self.inventory = {} -- 背包：{ {fishId, name, rarity, weight, value}, ... }
+    self.unlockedAchievements = {} -- achievementId -> true
+    self.seenTutorial = false
+    self.vibration = true
     return self
 end
 
-function PlayerState:CanAfford(cost)
-    return self.coins >= cost
-end
-
+function PlayerState:CanAfford(cost) return self.coins >= cost end
 function PlayerState:Spend(cost)
     if self.coins < cost then return false end
     self.coins = self.coins - cost
     return true
 end
-
 function PlayerState:Earn(amount)
     self.coins = self.coins + amount
+    self.totalEarned = self.totalEarned + amount
 end
 
-function PlayerState:IsLocationUnlocked(id)
-    return self.unlockedLocations[id] == true
-end
-
+function PlayerState:IsLocationUnlocked(id) return self.unlockedLocations[id] == true end
 function PlayerState:UnlockLocation(id)
     local location = GameData.locationById[id]
     if not location or self:IsLocationUnlocked(id) then return false end
@@ -43,39 +51,69 @@ function PlayerState:UnlockLocation(id)
     self.unlockedLocations[id] = true
     return true
 end
-
-function PlayerState:OwnsRod(id)
-    return self.ownedRods[id] == true
+function PlayerState:UnlockedLocationCount()
+    local count = 0
+    for _ in pairs(self.unlockedLocations) do count = count + 1 end
+    return count
 end
 
-function PlayerState:OwnsBait(id)
-    return self.ownedBaits[id] == true
-end
-
-function PlayerState:BuyRod(id)
-    local rod = GameData.rodById[id]
-    if not rod or self:OwnsRod(id) then return false end
-    if not self:Spend(rod.cost) then return false end
-    self.ownedRods[id] = true
+-- 通用装备购买/装备
+function PlayerState:_buyEquip(ownedTable, def, equippedField)
+    if ownedTable[def.id] then
+        self[equippedField] = def.id
+        return true
+    end
+    if not self:Spend(def.cost) then return false end
+    ownedTable[def.id] = true
+    self[equippedField] = def.id
     return true
 end
 
-function PlayerState:BuyBait(id)
+function PlayerState:BuyOrEquipRod(id)
+    return self:_buyEquip(self.ownedRods, GameData.rodById[id], "equippedRod")
+end
+function PlayerState:BuyOrEquipLine(id)
+    return self:_buyEquip(self.ownedLines, GameData.lineById[id], "equippedLine")
+end
+function PlayerState:BuyOrEquipHook(id)
+    return self:_buyEquip(self.ownedHooks, GameData.hookById[id], "equippedHook")
+end
+function PlayerState:BuyOrEquipFloat(id)
+    return self:_buyEquip(self.ownedFloats, GameData.floatById[id], "equippedFloat")
+end
+
+function PlayerState:OwnsRod(id) return self.ownedRods[id] == true end
+function PlayerState:OwnsLine(id) return self.ownedLines[id] == true end
+function PlayerState:OwnsHook(id) return self.ownedHooks[id] == true end
+function PlayerState:OwnsFloat(id) return self.ownedFloats[id] == true end
+
+-- 鱼饵：消耗品。worm 不限量。
+function PlayerState:BaitAmount(id)
+    if id == "worm" then return math.huge end
+    return self.baitCount[id] or 0
+end
+function PlayerState:BuyBait(id, amount)
     local bait = GameData.baitById[id]
-    if not bait or self:OwnsBait(id) then return false end
-    if not self:Spend(bait.cost) then return false end
-    self.ownedBaits[id] = true
+    if not bait then return false end
+    amount = amount or 1
+    if id ~= "worm" then
+        if not self:Spend(bait.cost * amount) then return false end
+        self.baitCount[id] = (self.baitCount[id] or 0) + amount
+    end
+    self.equippedBait = id
     return true
 end
-
-function PlayerState:EquipRod(id)
-    if not self:OwnsRod(id) then return false end
-    self.equippedRod = id
+function PlayerState:CanUseBait(id)
+    return id == "worm" or (self.baitCount[id] or 0) > 0
+end
+function PlayerState:ConsumeBait(id)
+    if id == "worm" then return true end
+    if (self.baitCount[id] or 0) <= 0 then return false end
+    self.baitCount[id] = self.baitCount[id] - 1
     return true
 end
-
-function PlayerState:EquipBait(id)
-    if not self:OwnsBait(id) then return false end
+function PlayerState:SelectBait(id)
+    if not self:CanUseBait(id) then return false end
     self.equippedBait = id
     return true
 end
@@ -86,22 +124,85 @@ function PlayerState:SelectLocation(id)
     return true
 end
 
-function PlayerState:RecordCaught(fishId)
-    self.caught[fishId] = true
-end
-
-function PlayerState:HasCaught(fishId)
-    return self.caught[fishId] == true
-end
-
+-- 图鉴与重量
+function PlayerState:RecordCaught(fishId) self.caught[fishId] = true end
+function PlayerState:HasCaught(fishId) return self.caught[fishId] == true end
 function PlayerState:CaughtCount()
     local count = 0
     for _ in pairs(self.caught) do count = count + 1 end
     return count
 end
+function PlayerState:TotalFish() return #GameData.fish end
+function PlayerState:RecordWeight(fishId, weight)
+    if weight > (self.maxWeight[fishId] or 0) then self.maxWeight[fishId] = weight end
+    if weight > self.maxWeightEver then self.maxWeightEver = weight end
+end
+function PlayerState:GetMaxWeight(fishId) return self.maxWeight[fishId] or 0 end
 
-function PlayerState:TotalFish()
-    return #GameData.fish
+-- 背包与卖鱼
+function PlayerState:AddToInventory(entry)
+    table.insert(self.inventory, entry)
+end
+function PlayerState:InventoryCount() return #self.inventory end
+function PlayerState:SellFish(index)
+    local entry = self.inventory[index]
+    if not entry then return 0 end
+    table.remove(self.inventory, index)
+    self:Earn(entry.value)
+    return entry.value
+end
+function PlayerState:SellAll()
+    local total = 0
+    for _, entry in ipairs(self.inventory) do
+        total = total + entry.value
+    end
+    self.inventory = {}
+    self:Earn(total)
+    return total
+end
+function PlayerState:InventoryValue()
+    local total = 0
+    for _, entry in ipairs(self.inventory) do total = total + entry.value end
+    return total
+end
+
+-- 成就
+function PlayerState:HasAchievement(id) return self.unlockedAchievements[id] == true end
+function PlayerState:OwnedRodCount()
+    local count = 0
+    for _ in pairs(self.ownedRods) do count = count + 1 end
+    return count
+end
+
+--- 检查所有未达成成就，返回新解锁的成就列表。
+function PlayerState:CheckAchievements()
+    local unlocked = {}
+    local conditions = {
+        first_catch = function() return self:CaughtCount() >= 1 end,
+        catch_10 = function() return self:CaughtCount() >= 10 end,
+        catch_all = function() return self:CaughtCount() >= #GameData.fish end,
+        legendary = function() return self.caughtLegendary end,
+        big_fish = function() return self.maxWeightEver >= 20 end,
+        rich = function() return self.totalEarned >= 5000 end,
+        unlock_all = function() return self:UnlockedLocationCount() >= #GameData.locations end,
+        rod_master = function() return self:OwnedRodCount() >= #GameData.rods end,
+    }
+    for _, achievement in ipairs(GameData.achievements) do
+        if not self:HasAchievement(achievement.id) then
+            local check = conditions[achievement.id]
+            if check and check() then
+                self.unlockedAchievements[achievement.id] = true
+                self:Earn(achievement.reward)
+                unlocked[#unlocked + 1] = achievement
+            end
+        end
+    end
+    return unlocked
+end
+function PlayerState:AchievementCount()
+    local count = 0
+    for _ in pairs(self.unlockedAchievements) do count = count + 1 end
+    return count
 end
 
 return PlayerState

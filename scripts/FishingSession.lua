@@ -1,25 +1,21 @@
 -- 纯 Lua：单局钓鱼规则。无引擎、UI、广告或存档依赖，可独立单元测试。
 -- 状态机：idle -> casting -> waiting -> biting -> reeling -> result。
--- 场地决定鱼群，钓竿决定绿区与鱼线，鱼饵决定咬钩速度与稀有鱼概率。
+-- 钓竿/鱼线/鱼钩/浮标/鱼饵/天气共同影响数值；鱼有随机重量；支持限时鱼。
 local GameData = require("GameData")
 
 local Session = {}
 Session.__index = Session
 
 local PHASE = {
-    idle = "idle",
-    casting = "casting",
-    waiting = "waiting",
-    biting = "biting",
-    reeling = "reeling",
-    result = "result",
+    idle = "idle", casting = "casting", waiting = "waiting",
+    biting = "biting", reeling = "reeling", result = "result",
 }
 
 local CAST_DURATION = 1.0
-local BITE_WINDOW = 1.2
+local BASE_BITE_WINDOW = 1.2
 local BASE_TENSION = 5
 
---- @param config table { rod=RodDef, bait=BaitDef, location=LocationDef, random=fun? }
+--- @param config table { rod, line, hook, float, bait, location, weather, eventFish?, random? }
 function Session.New(config)
     local self = setmetatable({}, Session)
     self.config = config or {}
@@ -37,6 +33,7 @@ end
 function Session:Reset()
     self.phase = PHASE.idle
     self.fish = nil
+    self.weight = 0
     self.caughtValue = 0
     self.castTimer = 0
     self.waitTimer = 0
@@ -57,6 +54,7 @@ function Session:Start()
     self.phase = PHASE.casting
     self.castTimer = CAST_DURATION
     self.fish = nil
+    self.weight = 0
     self.caughtValue = 0
     self.result = nil
     return true
@@ -74,7 +72,7 @@ function Session:Tick(dt)
         self.waitTimer = self.waitTimer - dt
         if self.waitTimer <= 0 then
             self.phase = PHASE.biting
-            self.biteTimer = BITE_WINDOW
+            self.biteTimer = self:_biteWindow()
         end
     elseif self.phase == PHASE.biting then
         self.biteTimer = self.biteTimer - dt
@@ -119,7 +117,8 @@ function Session:Reel()
 end
 
 function Session:_tickReeling(dt)
-    local speed = self.fish.speed * (1 - (self.config.rod and self.config.rod.speedReduce or 0))
+    local speedReduce = self.config.rod and self.config.rod.speedReduce or 0
+    local speed = self.fish.speed * (1 - speedReduce)
     self.bobber = self.bobber + self.bobberDir * speed * dt
     if self.bobber >= 1.0 then
         self.bobber = 1.0
@@ -135,34 +134,46 @@ function Session:_tickReeling(dt)
     end
 end
 
---- 根据场地鱼群与运气加权抽取一条鱼
+--- 根据场地鱼群、限时鱼与总运气加权抽取一条鱼
 function Session:_pickFish()
     local location = self.config.location
-    local luck = (self.config.rod and self.config.rod.luck or 0) + (self.config.bait and self.config.bait.luck or 0)
-    local total = 0
+    local luck = (self.config.rod and self.config.rod.luck or 0)
+        + (self.config.hook and self.config.hook.luck or 0)
+        + (self.config.bait and self.config.bait.luck or 0)
+        + (self.config.weather and self.config.weather.luckBonus or 0)
     local entries = {}
-    for _, entry in ipairs(location.fish) do
-        local fish = GameData.fishById[entry.id]
+    local total = 0
+    local function add(fish, baseWeight)
         local factor = GameData.rarityLuckFactor[fish.rarity] or 0
-        local weight = entry.weight * (1 + luck * factor)
+        local weight = baseWeight * (1 + luck * factor)
         total = total + weight
         entries[#entries + 1] = { fish = fish, weight = weight }
     end
+    for _, entry in ipairs(location.fish) do
+        add(GameData.fishById[entry.id], entry.weight)
+    end
+    if self.config.eventFish then
+        add(self.config.eventFish, self.config.eventFish.weight or 5)
+    end
+    if #entries == 0 then return nil end
     local roll = self:_rand(0, total)
     local acc = 0
     for _, entry in ipairs(entries) do
         acc = acc + entry.weight
-        if roll <= acc then
-            return entry.fish
-        end
+        if roll <= acc then return entry.fish end
     end
     return entries[#entries].fish
 end
 
 function Session:_waitTime()
-    local base = self:_rand(2.5, 5.5)
-    local reduce = self.config.bait and self.config.bait.waitReduce or 0
-    return base * (1 - reduce)
+    local baitReduce = self.config.bait and self.config.bait.waitReduce or 0
+    local weatherReduce = self.config.weather and self.config.weather.waitReduce or 0
+    return self:_rand(2.5, 5.5) * (1 - baitReduce - weatherReduce)
+end
+
+function Session:_biteWindow()
+    local biteBonus = self.config.float and self.config.float.biteBonus or 0
+    return BASE_BITE_WINDOW + biteBonus
 end
 
 function Session:_zoneHalf()
@@ -172,16 +183,19 @@ function Session:_zoneHalf()
 end
 
 function Session:_tensionMax()
-    return (self.config.rod and self.config.rod.tensionMax) or BASE_TENSION
+    local rodMax = (self.config.rod and self.config.rod.tensionMax) or BASE_TENSION
+    local lineBonus = self.config.line and self.config.line.tensionBonus or 0
+    return rodMax + lineBonus
 end
 
 function Session:_finish(reason)
     self.phase = PHASE.result
     self.result = reason
     if reason == "caught" then
-        -- 重量波动带来价值变化
-        local factor = self:_rand(0.8, 1.3)
-        self.caughtValue = math.max(1, math.floor(self.fish.value * factor + 0.5))
+        local raw = self:_rand(self.fish.weightMin, self.fish.weightMax)
+        self.weight = math.floor(raw * 100 + 0.5) / 100
+        local weightBase = (self.fish.weightMin + self.fish.weightMax) / 2
+        self.caughtValue = math.max(1, math.floor(self.fish.value * self.weight / weightBase + 0.5))
     end
 end
 
