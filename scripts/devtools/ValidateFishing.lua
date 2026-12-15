@@ -114,6 +114,10 @@ local function TestPlayerState()
     player:AddToInventory({ fishId = "koi", name = "锦鲤", rarity = "legendary", weight = 1.5, value = 400 })
     V.assert(player:InventoryCount() == 2 and player:InventoryValue() == 420, "背包 2 条价值 420")
     V.assert(player:SellAll() == 420 and player:InventoryCount() == 0, "全部卖出 420")
+    -- 水族箱
+    player:AddToInventory({ fishId = "koi", name = "锦鲤", rarity = "legendary", weight = 1.5, value = 400, mutation = "golden" })
+    V.assert(player:AddToAquarium(1) and player:AquariumCount() == 1 and player:InventoryCount() == 0, "放入水族箱")
+    V.assert(player:RemoveFromAquarium(1) and player:AquariumCount() == 0 and player:InventoryCount() == 1, "放回背包")
     -- 重量记录
     player:RecordWeight("carp", 2.5)
     player:RecordWeight("carp", 3.0)
