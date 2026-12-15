@@ -1,6 +1,7 @@
--- 纯 Lua：钓鱼玩法规则。无引擎、UI、广告或存档依赖，可独立于引擎做单元测试。
+-- 纯 Lua：单局钓鱼规则。无引擎、UI、广告或存档依赖，可独立单元测试。
 -- 状态机：idle -> casting -> waiting -> biting -> reeling -> result。
-local FishData = require("FishData")
+-- 场地决定鱼群，钓竿决定绿区与鱼线，鱼饵决定咬钩速度与稀有鱼概率。
+local GameData = require("GameData")
 
 local Session = {}
 Session.__index = Session
@@ -16,20 +17,27 @@ local PHASE = {
 
 local CAST_DURATION = 1.0
 local BITE_WINDOW = 1.2
-local MAX_TENSION = 5 -- 错 5 次断线
+local BASE_TENSION = 5
 
---- @param random? fun():number 可选随机函数，返回 [0,1)；用于确定性测试。
-function Session.New(random)
+--- @param config table { rod=RodDef, bait=BaitDef, location=LocationDef, random=fun? }
+function Session.New(config)
     local self = setmetatable({}, Session)
-    self.random = random
+    self.config = config or {}
+    self.random = self.config.random
     self:Reset()
     return self
+end
+
+function Session:SetConfig(config)
+    self.config = config or {}
+    self.random = self.config.random
+    self:Reset()
 end
 
 function Session:Reset()
     self.phase = PHASE.idle
     self.fish = nil
-    self.caught = {}
+    self.caughtValue = 0
     self.castTimer = 0
     self.waitTimer = 0
     self.biteTimer = 0
@@ -42,7 +50,6 @@ function Session:Reset()
     self.result = nil
 end
 
---- 从主页或结算页开始新的一竿。
 function Session:Start()
     if self.phase ~= PHASE.idle and self.phase ~= PHASE.result then
         return false
@@ -50,19 +57,18 @@ function Session:Start()
     self.phase = PHASE.casting
     self.castTimer = CAST_DURATION
     self.fish = nil
+    self.caughtValue = 0
     self.result = nil
     return true
 end
 
---- 每帧推进。
---- @param dt number 秒
 function Session:Tick(dt)
     if self.phase == PHASE.casting then
         self.castTimer = self.castTimer - dt
         if self.castTimer <= 0 then
             self.phase = PHASE.waiting
-            self.waitTimer = self:_rand(2.0, 5.0)
-            self.fish = FishData.RandomFish(self.random)
+            self.waitTimer = self:_waitTime()
+            self.fish = self:_pickFish()
         end
     elseif self.phase == PHASE.waiting then
         self.waitTimer = self.waitTimer - dt
@@ -73,21 +79,17 @@ function Session:Tick(dt)
     elseif self.phase == PHASE.biting then
         self.biteTimer = self.biteTimer - dt
         if self.biteTimer <= 0 then
-            -- 错过咬钩，换一条鱼重新等待
             self.phase = PHASE.waiting
-            self.waitTimer = self:_rand(2.0, 5.0)
-            self.fish = FishData.RandomFish(self.random)
+            self.waitTimer = self:_waitTime()
+            self.fish = self:_pickFish()
         end
     elseif self.phase == PHASE.reeling then
         self:_tickReeling(dt)
     end
 end
 
---- 咬钩窗口内收线，进入拉扯阶段。
 function Session:Hook()
-    if self.phase ~= PHASE.biting then
-        return false
-    end
+    if self.phase ~= PHASE.biting then return false end
     self.phase = PHASE.reeling
     self.bobber = 0.5
     self.bobberDir = 1
@@ -98,12 +100,9 @@ function Session:Hook()
     return true
 end
 
---- 拉扯阶段点击收线：命中绿区扣耐力，未命中涨张力。
 function Session:Reel()
-    if self.phase ~= PHASE.reeling then
-        return false
-    end
-    local half = self.fish.zoneSize / 2
+    if self.phase ~= PHASE.reeling then return false end
+    local half = self:_zoneHalf()
     if math.abs(self.bobber - self.zone) <= half then
         self.stamina = self.stamina - 1
         self.zone = self:_rand(0.15, 0.85)
@@ -112,7 +111,7 @@ function Session:Reel()
         end
     else
         self.tension = self.tension + 1
-        if self.tension >= MAX_TENSION then
+        if self.tension >= self:_tensionMax() then
             self:_finish("line_broke")
         end
     end
@@ -120,8 +119,8 @@ function Session:Reel()
 end
 
 function Session:_tickReeling(dt)
-    -- 鱼标 ping-pong 移动
-    self.bobber = self.bobber + self.bobberDir * self.fish.speed * dt
+    local speed = self.fish.speed * (1 - (self.config.rod and self.config.rod.speedReduce or 0))
+    self.bobber = self.bobber + self.bobberDir * speed * dt
     if self.bobber >= 1.0 then
         self.bobber = 1.0
         self.bobberDir = -1
@@ -129,7 +128,6 @@ function Session:_tickReeling(dt)
         self.bobber = 0.0
         self.bobberDir = 1
     end
-    -- 挣扎：绿区按鱼的节奏跳动
     self.struggleTimer = self.struggleTimer - dt
     if self.struggleTimer <= 0 then
         self.zone = self:_rand(0.15, 0.85)
@@ -137,29 +135,54 @@ function Session:_tickReeling(dt)
     end
 end
 
+--- 根据场地鱼群与运气加权抽取一条鱼
+function Session:_pickFish()
+    local location = self.config.location
+    local luck = (self.config.rod and self.config.rod.luck or 0) + (self.config.bait and self.config.bait.luck or 0)
+    local total = 0
+    local entries = {}
+    for _, entry in ipairs(location.fish) do
+        local fish = GameData.fishById[entry.id]
+        local factor = GameData.rarityLuckFactor[fish.rarity] or 0
+        local weight = entry.weight * (1 + luck * factor)
+        total = total + weight
+        entries[#entries + 1] = { fish = fish, weight = weight }
+    end
+    local roll = self:_rand(0, total)
+    local acc = 0
+    for _, entry in ipairs(entries) do
+        acc = acc + entry.weight
+        if roll <= acc then
+            return entry.fish
+        end
+    end
+    return entries[#entries].fish
+end
+
+function Session:_waitTime()
+    local base = self:_rand(2.5, 5.5)
+    local reduce = self.config.bait and self.config.bait.waitReduce or 0
+    return base * (1 - reduce)
+end
+
+function Session:_zoneHalf()
+    local zoneSize = self.fish.zoneSize
+    local bonus = self.config.rod and self.config.rod.zoneBonus or 0
+    return zoneSize * (1 + bonus) / 2
+end
+
+function Session:_tensionMax()
+    return (self.config.rod and self.config.rod.tensionMax) or BASE_TENSION
+end
+
 function Session:_finish(reason)
     self.phase = PHASE.result
     self.result = reason
     if reason == "caught" then
-        self.caught[#self.caught + 1] = self.fish
+        -- 重量波动带来价值变化
+        local factor = self:_rand(0.8, 1.3)
+        self.caughtValue = math.max(1, math.floor(self.fish.value * factor + 0.5))
     end
-end
-
-function Session:CaughtCount()
-    return #self.caught
-end
-
---- 已捕获的鱼类去重计数。
-function Session:CaughtSpeciesCount()
-    local seen = {}
-    for _, fish in ipairs(self.caught) do
-        seen[fish.id] = true
-    end
-    local count = 0
-    for _ in pairs(seen) do
-        count = count + 1
-    end
-    return count
 end
 
 function Session:_rand(a, b)
