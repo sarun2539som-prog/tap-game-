@@ -1,48 +1,44 @@
--- 钓鱼游戏入口。基于 urhox-libs/UI 构建界面，FishingSession 承载单局规则，
--- PlayerState 承载金币/装备/图鉴，GameData 提供场地、鱼类、钓竿、鱼饵数据。
+-- 钓鱼游戏入口。基于 urhox-libs/UI 构建界面；FishingSession 承载单局规则，
+-- PlayerState 承载进度，SaveLoad/Weather/Leaderboard 提供存档、天气、排行榜。
 local UI = require("urhox-libs/UI")
 local GameData = require("GameData")
 local PlayerState = require("PlayerState")
 local FishingSession = require("FishingSession")
+local SaveLoad = require("SaveLoad")
+local Weather = require("Weather")
+local Leaderboard = require("Leaderboard")
 
 local C = {
-    bg = {26, 48, 74, 255},
-    water = {38, 88, 132, 255},
-    paper = {247, 243, 232, 255},
-    paper2 = {240, 235, 221, 255},
-    ink = {32, 40, 48, 255},
-    sub = {108, 118, 126, 255},
-    line = {206, 200, 182, 255},
-    accent = {214, 164, 52, 255},
-    accentDim = {168, 128, 40, 255},
-    green = {84, 150, 104, 255},
-    red = {196, 82, 68, 255},
+    bg = {26, 48, 74, 255}, water = {38, 88, 132, 255},
+    paper = {247, 243, 232, 255}, paper2 = {240, 235, 221, 255},
+    ink = {32, 40, 48, 255}, sub = {108, 118, 126, 255}, line = {206, 200, 182, 255},
+    accent = {214, 164, 52, 255}, accentDim = {168, 128, 40, 255},
+    green = {84, 150, 104, 255}, red = {196, 82, 68, 255},
 }
 
 local RARITY_COLOR = {
-    common = {130, 140, 130, 255},
-    uncommon = {104, 160, 96, 255},
-    rare = {88, 140, 190, 255},
-    epic = {150, 96, 190, 255},
-    legendary = {214, 164, 52, 255},
+    common = {130, 140, 130, 255}, uncommon = {104, 160, 96, 255},
+    rare = {88, 140, 190, 255}, epic = {150, 96, 190, 255}, legendary = {214, 164, 52, 255},
 }
+
+local INVENTORY_CAPACITY = 20
 
 local player = PlayerState.New()
 local session = FishingSession.New()
 local root = nil
 local screen = "home"
 local shopTab = "rod"
+local leaderboardTab = "maxWeight"
+local leaderboardData = nil
+local leaderboardLoading = false
+local showTutorial = false
+local lastAchievements = {}
+local toast = nil
 local rebuild = false
 local lastWidth, lastHeight = 0, 0
-local lastBar = ""
-local lastStamina = ""
-local lastTension = ""
-local lastFishingText = ""
+local lastBar, lastStamina, lastTension, lastFishingText = "", "", "", ""
+local lastPhase = "idle"
 
----@param text string
----@param size? number
----@param color? table
----@param extra? table
 local function Label(text, size, color, extra)
     local props = {
         text = text, fontSize = size or 12, fontColor = color or C.ink,
@@ -53,22 +49,15 @@ local function Label(text, size, color, extra)
     return UI.Label(props)
 end
 
----@param children Widget[]
----@param gap? number
----@param extra? table
 local function Row(children, gap, extra)
     local props = { flexDirection = "row", alignItems = "center", gap = gap or 8, children = children }
     for key, value in pairs(extra or {}) do props[key] = value end
     return UI.Panel(props)
 end
 
----@param text string
----@param id string
----@param action function
----@param ghost? boolean
 local function Button(text, id, action, ghost)
     return UI.Button {
-        id = id, text = text, width = "100%", height = 48, flexShrink = 0,
+        id = id, text = text, width = "100%", height = 46, flexShrink = 0,
         fontSize = 12, fontWeight = "bold", letterSpacing = 2,
         borderWidth = 1, borderColor = C.ink, borderRadius = 3,
         backgroundColor = ghost and C.paper or C.ink,
@@ -81,48 +70,61 @@ local function Button(text, id, action, ghost)
     }
 end
 
-local function Rod()
-    return GameData.rodById[player.equippedRod]
-end
+local function Rod() return GameData.rodById[player.equippedRod] end
+local function LineDef() return GameData.lineById[player.equippedLine] end
+local function HookDef() return GameData.hookById[player.equippedHook] end
+local function FloatDef() return GameData.floatById[player.equippedFloat] end
+local function Bait() return GameData.baitById[player.equippedBait] end
 
-local function Bait()
-    return GameData.baitById[player.equippedBait]
-end
+local function SaveNow() SaveLoad.Save(player) end
 
----@param bobber number 0..1
----@param zone number 0..1
----@param zoneSize number 绿区总占比
----@param width? number
-local function RenderBar(bobber, zone, zoneSize, width)
-    width = width or 20
-    local half = zoneSize / 2
-    local cells = {}
-    for i = 0, width - 1 do
-        local p = (i + 0.5) / width
-        if math.abs(p - zone) <= half then
-            cells[i + 1] = "="
-        else
-            cells[i + 1] = "-"
-        end
-    end
-    local bi = math.floor(bobber * width) + 1
-    if bi < 1 then bi = 1 elseif bi > width then bi = width end
-    cells[bi] = "O"
-    return "[" .. table.concat(cells) .. "]"
+local function Vibrate(kind)
+    if player.vibration and sdk then sdk:VibrateShort(kind or "light") end
 end
 
 local function GoHome() screen = "home"; rebuild = true end
 local function GoLocations() screen = "locations"; rebuild = true end
 local function GoShop() screen = "shop"; shopTab = "rod"; rebuild = true end
 local function GoCollection() screen = "collection"; rebuild = true end
+local function GoInventory() screen = "inventory"; rebuild = true end
+local function GoAchievements() screen = "achievements"; rebuild = true end
+local function GoSettings() screen = "settings"; rebuild = true end
+local function GoLeaderboard()
+    screen = "leaderboard"; leaderboardTab = "maxWeight"; leaderboardData = nil; leaderboardLoading = true; rebuild = true
+    Leaderboard.GetRankList(Leaderboard.keys[leaderboardTab], 10, function(rankList)
+        leaderboardData = rankList or {}
+        leaderboardLoading = false
+        rebuild = true
+    end)
+end
 
 local function BeginFishing(locationId)
     player:SelectLocation(locationId)
+    if player:InventoryCount() >= INVENTORY_CAPACITY then
+        toast = "背包满了，先去卖鱼吧"
+        screen = "inventory"
+        rebuild = true
+        return
+    end
+    if not player:CanUseBait(player.equippedBait) then
+        player.equippedBait = "worm"
+    end
+    player:ConsumeBait(player.equippedBait)
     local location = GameData.locationById[locationId]
+    local weather = Weather.GetCurrent(locationId)
+    local eventFish = nil
+    local hour = Weather.BeijingHour()
+    for _, ef in ipairs(GameData.eventFish) do
+        if ef.locationId == locationId and hour >= ef.startHour and hour < ef.endHour then
+            eventFish = ef
+            break
+        end
+    end
+    showTutorial = not player.seenTutorial
+    if showTutorial then player.seenTutorial = true; SaveNow() end
     session:SetConfig({
-        rod = Rod(),
-        bait = Bait(),
-        location = location,
+        rod = Rod(), line = LineDef(), hook = HookDef(), float = FloatDef(),
+        bait = Bait(), location = location, weather = weather, eventFish = eventFish,
     })
     if session:Start() then
         lastBar, lastStamina, lastTension, lastFishingText = "", "", "", ""
@@ -145,54 +147,100 @@ local function DoReel()
     session:Reel()
     if session.phase == "result" then
         if session.result == "caught" then
-            player:Earn(session.caughtValue)
-            player:RecordCaught(session.fish.id)
+            local fish = session.fish
+            if GameData.fishById[fish.id] then player:RecordCaught(fish.id) end
+            if fish.rarity == "legendary" then player.caughtLegendary = true end
+            player:RecordWeight(fish.id, session.weight)
+            player:AddToInventory({
+                fishId = fish.id, name = fish.name, rarity = fish.rarity,
+                weight = session.weight, value = session.caughtValue,
+            })
+            lastAchievements = player:CheckAchievements()
+            Leaderboard.Update(player)
+            Vibrate("medium")
+            SaveNow()
         end
         screen = "result"
         rebuild = true
     end
 end
 
+local function BuyOrEquipRod(id) player:BuyOrEquipRod(id); lastAchievements = player:CheckAchievements(); SaveNow(); rebuild = true end
+local function BuyOrEquipLine(id) player:BuyOrEquipLine(id); SaveNow(); rebuild = true end
+local function BuyOrEquipHook(id) player:BuyOrEquipHook(id); SaveNow(); rebuild = true end
+local function BuyOrEquipFloat(id) player:BuyOrEquipFloat(id); SaveNow(); rebuild = true end
+local function BuyBait(id)
+    player:BuyBait(id, 1); SaveNow(); rebuild = true
+end
+local function SelectBait(id)
+    if player:SelectBait(id) then SaveNow(); rebuild = true end
+end
+
 local function TryUnlockLocation(id)
     if player:UnlockLocation(id) then
+        lastAchievements = player:CheckAchievements()
+        SaveNow(); rebuild = true
+    end
+end
+
+local function SellAll()
+    local total = player:SellAll()
+    if total > 0 then
+        toast = "卖出 " .. total .. " 金币"
+        lastAchievements = player:CheckAchievements()
+        Leaderboard.Update(player)
+        SaveNow()
         rebuild = true
     end
 end
 
-local function BuyOrEquipRod(id)
-    if player:OwnsRod(id) then
-        player:EquipRod(id)
-    else
-        player:BuyRod(id)
-    end
-    rebuild = true
+local function ToggleVibration()
+    player.vibration = not player.vibration
+    SaveNow(); rebuild = true
 end
 
-local function BuyOrEquipBait(id)
-    if player:OwnsBait(id) then
-        player:EquipBait(id)
-    else
-        player:BuyBait(id)
+local function EquipCard(def, owned, equipped, attrText, onAction)
+    local status = equipped and "使用中" or (owned and "已拥有" or (def.cost .. " 金币"))
+    local card = {
+        Row({ Label(def.name, 14, C.ink, { fontWeight = "bold" }),
+            Label(status, 10, equipped and C.accent or C.sub, { whiteSpace = "nowrap" }) }, 8),
+        Label(def.desc, 10.5, C.sub, {}),
+        Label(attrText, 10, C.sub, {}),
+    }
+    if not equipped then
+        card[#card + 1] = UI.Panel { width = "100%", marginTop = 4,
+            children = { Button(owned and "装 备" or "购 买", def.id, onAction, owned) } }
     end
-    rebuild = true
+    return UI.Panel { width = "100%", padding = 12, gap = 5,
+        backgroundColor = equipped and C.paper2 or C.paper, borderWidth = 1,
+        borderColor = equipped and C.accent or C.line, borderRadius = 3, children = card }
 end
+
+-- ===== 界面 =====
 
 local function Home()
-    local rod = Rod()
-    local bait = Bait()
     return UI.Panel { width = "100%", gap = 12, children = {
         Label("FISHING · MASTER", 9, C.accent, { textAlign = "center", letterSpacing = 3 }),
         Row({ Label("钓鱼", 26, C.ink, { fontWeight = "bold", whiteSpace = "nowrap" }),
             Label("大师", 26, C.accent, { fontWeight = "bold", letterSpacing = 3, whiteSpace = "nowrap" }) }, 10,
             { justifyContent = "center", flexWrap = "wrap", marginBottom = 4 }),
         Label("金币 " .. player.coins, 16, C.accent, { textAlign = "center", fontWeight = "bold" }),
-        Row({ Label("竿 · " .. rod.name, 11, C.ink, { whiteSpace = "nowrap" }),
-            Label("饵 · " .. bait.name, 11, C.ink, { whiteSpace = "nowrap" }) }, 12,
+        Row({ Label("竿 · " .. Rod().name, 11, C.ink, { whiteSpace = "nowrap" }),
+            Label("饵 · " .. Bait().name, 11, C.ink, { whiteSpace = "nowrap" }) }, 12,
             { justifyContent = "center", flexWrap = "wrap" }),
-        Label("图鉴 " .. player:CaughtCount() .. " / " .. player:TotalFish() .. " 种", 11, C.sub, { textAlign = "center" }),
-        UI.Panel { width = "100%", marginTop = 8, children = { Button("去 钓 鱼", "go-fish", GoLocations) } },
+        Label("图鉴 " .. player:CaughtCount() .. " / " .. player:TotalFish() .. " · 背包 " .. player:InventoryCount() .. " / " .. INVENTORY_CAPACITY, 11, C.sub, { textAlign = "center" }),
+        UI.Panel { width = "100%", marginTop = 6, children = { Button("去 钓 鱼", "go-fish", GoLocations) } },
+        UI.Panel { width = "100%", children = { Button("背 包 卖 鱼", "go-inventory", GoInventory, true) } },
         UI.Panel { width = "100%", children = { Button("商 店", "go-shop", GoShop, true) } },
-        UI.Panel { width = "100%", children = { Button("图 鉴", "go-collection", GoCollection, true) } },
+        Row({
+            UI.Panel { flexGrow = 1, children = { Button("图鉴", "go-collection", GoCollection, true) } },
+            UI.Panel { flexGrow = 1, children = { Button("成就", "go-achievements", GoAchievements, true) } },
+        }, 8),
+        Row({
+            UI.Panel { flexGrow = 1, children = { Button("排行", "go-leaderboard", GoLeaderboard, true) } },
+            UI.Panel { flexGrow = 1, children = { Button("设置", "go-settings", GoSettings, true) } },
+        }, 8),
+        toast and Label(toast, 10.5, C.accent, { textAlign = "center", marginTop = 4 }) or nil,
     } }
 end
 
@@ -201,40 +249,37 @@ local function Locations()
     for _, loc in ipairs(GameData.locations) do
         local unlocked = player:IsLocationUnlocked(loc.id)
         local selected = player.selectedLocation == loc.id and unlocked
-        local cardChildren = {
+        local weather = Weather.GetCurrent(loc.id)
+        local card = {
             Row({ Label(loc.name, 15, C.ink, { fontWeight = "bold" }),
-                selected and Label("当前", 10, C.accent, { whiteSpace = "nowrap" }) or nil }, 8),
+                selected and Label("当前", 10, C.accent, { whiteSpace = "nowrap" }) or Label(weather.name, 10, C.sub, { whiteSpace = "nowrap" }) }, 8),
             Label(loc.desc, 10.5, C.sub, {}),
         }
-        -- 清理 nil（selected 为 false 时 Label(...) or nil 会引入 nil）
-        local cleaned = {}
-        for _, child in ipairs(cardChildren) do
-            if child then cleaned[#cleaned + 1] = child end
-        end
         if unlocked then
-            cleaned[#cleaned + 1] = UI.Panel { width = "100%", marginTop = 4,
+            card[#card + 1] = UI.Panel { width = "100%", marginTop = 4,
                 children = { Button("进入钓鱼", "go-" .. loc.id, function() BeginFishing(loc.id) end) } }
         else
-            cleaned[#cleaned + 1] = UI.Panel { width = "100%", marginTop = 4,
-                children = { Button("解锁 · " .. loc.unlockCost .. " 金币", "unlock-" .. loc.id,
-                    function() TryUnlockLocation(loc.id) end, true) } }
+            card[#card + 1] = UI.Panel { width = "100%", marginTop = 4,
+                children = { Button("解锁 · " .. loc.unlockCost .. " 金币", "unlock-" .. loc.id, function() TryUnlockLocation(loc.id) end, true) } }
         end
         children[#children + 1] = UI.Panel { width = "100%", padding = 14, gap = 6,
-            backgroundColor = C.paper2, borderWidth = 1, borderColor = C.line, borderRadius = 3,
-            children = cleaned }
+            backgroundColor = C.paper2, borderWidth = 1, borderColor = C.line, borderRadius = 3, children = card }
     end
     children[#children + 1] = UI.Panel { width = "100%", marginTop = 4, children = { Button("返 回", "back-home", GoHome, true) } }
     return UI.Panel { width = "100%", gap = 10, children = children }
 end
 
+local SHOP_TABS = {
+    { key = "rod", label = "钓竿" }, { key = "line", label = "鱼线" }, { key = "hook", label = "鱼钩" },
+    { key = "float", label = "浮标" }, { key = "bait", label = "鱼饵" },
+}
+
 local function ShopTab(label, tab)
     local active = shopTab == tab
     return UI.Button {
-        text = label, height = 40, flexGrow = 1, flexShrink = 0,
-        fontSize = 12, fontWeight = "bold",
-        borderWidth = 1, borderColor = C.line, borderRadius = 3,
-        backgroundColor = active and C.ink or C.paper2,
-        textColor = active and C.paper or C.sub,
+        text = label, height = 38, flexGrow = 1, flexShrink = 0,
+        fontSize = 11, fontWeight = "bold", borderWidth = 1, borderColor = C.line, borderRadius = 3,
+        backgroundColor = active and C.ink or C.paper2, textColor = active and C.paper or C.sub,
         onClick = function() shopTab = tab; rebuild = true end,
     }
 end
@@ -243,41 +288,47 @@ local function Shop()
     local children = {
         Label("商店", 18, C.ink, { fontWeight = "bold", textAlign = "center" }),
         Label("金币 " .. player.coins, 14, C.accent, { textAlign = "center", fontWeight = "bold" }),
-        Row({ ShopTab("钓竿", "rod"), ShopTab("鱼饵", "bait") }, 8),
+        Row({ ShopTab("钓竿", "rod"), ShopTab("鱼线", "line"), ShopTab("鱼钩", "hook") }, 6),
+        Row({ ShopTab("浮标", "float"), ShopTab("鱼饵", "bait") }, 6),
     }
     if shopTab == "rod" then
-        for _, rod in ipairs(GameData.rods) do
-            local owned = player:OwnsRod(rod.id)
-            local equipped = player.equippedRod == rod.id
-            local statusText = equipped and "使用中" or (owned and "已拥有" or (rod.cost .. " 金币"))
-            local card = { Row({ Label(rod.name, 14, C.ink, { fontWeight = "bold" }),
-                Label(statusText, 10, equipped and C.accent or C.sub, { whiteSpace = "nowrap" }) }, 8) }
-            card[#card + 1] = Label(rod.desc, 10.5, C.sub, {})
-            card[#card + 1] = Label("绿区 +" .. math.floor(rod.zoneBonus * 100) .. "% · 鱼线 " .. rod.tensionMax
-                .. " · 运气 +" .. rod.luck, 10, C.sub, {})
-            if not equipped then
-                local actionLabel = owned and "装 备" or "购 买"
-                card[#card + 1] = UI.Panel { width = "100%", marginTop = 4,
-                    children = { Button(actionLabel, "rod-" .. rod.id, function() BuyOrEquipRod(rod.id) end, owned) } }
-            end
-            children[#children + 1] = UI.Panel { width = "100%", padding = 12, gap = 5,
-                backgroundColor = equipped and C.paper2 or C.paper, borderWidth = 1,
-                borderColor = equipped and C.accent or C.line, borderRadius = 3, children = card }
+        for _, def in ipairs(GameData.rods) do
+            children[#children + 1] = EquipCard(def, player:OwnsRod(def.id), player.equippedRod == def.id,
+                "绿区 +" .. math.floor(def.zoneBonus * 100) .. "% · 鱼线 " .. def.tensionMax .. " · 运气 +" .. def.luck,
+                function() BuyOrEquipRod(def.id) end)
+        end
+    elseif shopTab == "line" then
+        for _, def in ipairs(GameData.lines) do
+            children[#children + 1] = EquipCard(def, player:OwnsLine(def.id), player.equippedLine == def.id,
+                "鱼线张力 +" .. def.tensionBonus, function() BuyOrEquipLine(def.id) end)
+        end
+    elseif shopTab == "hook" then
+        for _, def in ipairs(GameData.hooks) do
+            children[#children + 1] = EquipCard(def, player:OwnsHook(def.id), player.equippedHook == def.id,
+                "运气 +" .. def.luck, function() BuyOrEquipHook(def.id) end)
+        end
+    elseif shopTab == "float" then
+        for _, def in ipairs(GameData.floats) do
+            children[#children + 1] = EquipCard(def, player:OwnsFloat(def.id), player.equippedFloat == def.id,
+                "咬钩窗口 +" .. def.biteBonus .. " 秒", function() BuyOrEquipFloat(def.id) end)
         end
     else
-        for _, bait in ipairs(GameData.baits) do
-            local owned = player:OwnsBait(bait.id)
-            local equipped = player.equippedBait == bait.id
-            local statusText = equipped and "使用中" or (owned and "已拥有" or (bait.cost .. " 金币"))
-            local card = { Row({ Label(bait.name, 14, C.ink, { fontWeight = "bold" }),
-                Label(statusText, 10, equipped and C.accent or C.sub, { whiteSpace = "nowrap" }) }, 8) }
-            card[#card + 1] = Label(bait.desc, 10.5, C.sub, {})
-            card[#card + 1] = Label("运气 +" .. bait.luck .. " · 等待 -" .. math.floor(bait.waitReduce * 100) .. "%",
-                10, C.sub, {})
+        for _, def in ipairs(GameData.baits) do
+            local amount = player:BaitAmount(def.id)
+            local equipped = player.equippedBait == def.id
+            local amountText = def.id == "worm" and "不限量" or ("剩余 " .. amount)
+            local status = equipped and "使用中" or amountText
+            local card = {
+                Row({ Label(def.name, 14, C.ink, { fontWeight = "bold" }),
+                    Label(status, 10, equipped and C.accent or C.sub, { whiteSpace = "nowrap" }) }, 8),
+                Label(def.desc, 10.5, C.sub, {}),
+                Label("运气 +" .. def.luck .. " · 等待 -" .. math.floor(def.waitReduce * 100) .. "% · 每钓一次消耗 1 个", 10, C.sub, {}),
+            }
             if not equipped then
-                local actionLabel = owned and "装 备" or "购 买"
+                local label = (amount > 0) and "装 备" or "购 买 " .. def.cost .. " 金币"
                 card[#card + 1] = UI.Panel { width = "100%", marginTop = 4,
-                    children = { Button(actionLabel, "bait-" .. bait.id, function() BuyOrEquipBait(bait.id) end, owned) } }
+                    children = { Button(label, "bait-" .. def.id,
+                        function() if amount > 0 then SelectBait(def.id) else BuyBait(def.id) end end, amount > 0) } }
             end
             children[#children + 1] = UI.Panel { width = "100%", padding = 12, gap = 5,
                 backgroundColor = equipped and C.paper2 or C.paper, borderWidth = 1,
@@ -297,12 +348,12 @@ local function Collection()
         children[#children + 1] = Label(loc.name, 13, C.ink, { fontWeight = "bold", marginTop = 4 })
         for _, entry in ipairs(loc.fish) do
             local fish = GameData.fishById[entry.id]
-            local caught = player:HasCaught(fish.id)
-            if caught then
+            if player:HasCaught(fish.id) then
+                local maxW = player:GetMaxWeight(fish.id)
                 children[#children + 1] = Row({
                     Label(fish.name, 12, C.ink, { whiteSpace = "nowrap" }),
                     Label(GameData.rarityLabel[fish.rarity], 10, RARITY_COLOR[fish.rarity], { whiteSpace = "nowrap" }),
-                    Label("价值 " .. fish.value, 10, C.sub, { whiteSpace = "nowrap" }),
+                    Label("最大 " .. maxW .. " 斤", 10, C.sub, { whiteSpace = "nowrap" }),
                 }, 8)
             else
                 children[#children + 1] = Label("？？？", 12, C.sub, {})
@@ -313,40 +364,151 @@ local function Collection()
     return UI.Panel { width = "100%", gap = 6, children = children }
 end
 
+local function Inventory()
+    local children = {
+        Label("背包", 18, C.ink, { fontWeight = "bold", textAlign = "center" }),
+        Label("容量 " .. player:InventoryCount() .. " / " .. INVENTORY_CAPACITY .. " · 总价值 " .. player:InventoryValue() .. " 金币", 11, C.sub, { textAlign = "center" }),
+    }
+    for i, entry in ipairs(player.inventory) do
+        children[#children + 1] = Row({
+            Label(entry.name, 12, C.ink, { whiteSpace = "nowrap" }),
+            Label(GameData.rarityLabel[entry.rarity] or "", 10, RARITY_COLOR[entry.rarity] or C.sub, { whiteSpace = "nowrap" }),
+            Label(entry.weight .. " 斤", 10, C.sub, { whiteSpace = "nowrap" }),
+            Label(entry.value .. " 金币", 10, C.accent, { whiteSpace = "nowrap" }),
+        }, 8)
+    end
+    if player:InventoryCount() == 0 then
+        children[#children + 1] = Label("背包还是空的，去钓鱼吧", 11, C.sub, { textAlign = "center", marginTop = 8 })
+    end
+    if player:InventoryCount() > 0 then
+        children[#children + 1] = UI.Panel { width = "100%", marginTop = 6,
+            children = { Button("全 部 卖 出", "sell-all", SellAll) } }
+    end
+    children[#children + 1] = UI.Panel { width = "100%", marginTop = 4, children = { Button("返 回", "back-home", GoHome, true) } }
+    return UI.Panel { width = "100%", gap = 8, children = children }
+end
+
+local function Achievements()
+    local children = {
+        Label("成就", 18, C.ink, { fontWeight = "bold", textAlign = "center" }),
+        Label("已达成 " .. player:AchievementCount() .. " / " .. #GameData.achievements, 11, C.sub, { textAlign = "center" }),
+    }
+    for _, ach in ipairs(GameData.achievements) do
+        local unlocked = player:HasAchievement(ach.id)
+        children[#children + 1] = Row({
+            Label(unlocked and "✔" or "○", 12, unlocked and C.green or C.sub, { whiteSpace = "nowrap" }),
+            Label(ach.name, 12, unlocked and C.ink or C.sub, { whiteSpace = "nowrap" }),
+            Label(ach.desc, 10.5, unlocked and C.sub or C.sub, { whiteSpace = "nowrap" }),
+            Label("+" .. ach.reward, 10, unlocked and C.accent or C.sub, { whiteSpace = "nowrap" }),
+        }, 8)
+    end
+    children[#children + 1] = UI.Panel { width = "100%", marginTop = 4, children = { Button("返 回", "back-home", GoHome, true) } }
+    return UI.Panel { width = "100%", gap = 6, children = children }
+end
+
+local function LeaderboardScreen()
+    local children = {
+        Label("排行榜", 18, C.ink, { fontWeight = "bold", textAlign = "center" }),
+        Row({
+            ShopTab("最大鱼", "maxWeight"), ShopTab("图鉴", "collection"), ShopTab("价值", "totalValue"),
+        }, 6),
+    }
+    if not Leaderboard.IsAvailable() then
+        children[#children + 1] = Label("排行榜需要在 TapTap 登录后使用", 11, C.sub, { textAlign = "center", marginTop = 8 })
+    elseif leaderboardLoading then
+        children[#children + 1] = Label("加载中…", 11, C.sub, { textAlign = "center", marginTop = 8 })
+    elseif leaderboardData and #leaderboardData > 0 then
+        local key = Leaderboard.keys[leaderboardTab]
+        for i, item in ipairs(leaderboardData) do
+            local raw = item.iscore and item.iscore[key] or 0
+            local valueText
+            if leaderboardTab == "maxWeight" then
+                valueText = (raw / 100) .. " 斤"
+            elseif leaderboardTab == "collection" then
+                valueText = raw .. " 种"
+            else
+                valueText = raw .. " 金币"
+            end
+            children[#children + 1] = Row({
+                Label("#" .. i, 12, i == 1 and C.accent or C.ink, { whiteSpace = "nowrap" }),
+                Label("用户 " .. tostring(item.userId), 11, C.sub, { whiteSpace = "nowrap" }),
+                Label(valueText, 12, C.ink, { whiteSpace = "nowrap" }),
+            }, 10)
+        end
+    else
+        children[#children + 1] = Label("暂无上榜数据", 11, C.sub, { textAlign = "center", marginTop = 8 })
+    end
+    children[#children + 1] = UI.Panel { width = "100%", marginTop = 4, children = { Button("返 回", "back-home", GoHome, true) } }
+    return UI.Panel { width = "100%", gap = 8, children = children }
+end
+
+local function Settings()
+    return UI.Panel { width = "100%", gap = 12, children = {
+        Label("设置", 18, C.ink, { fontWeight = "bold", textAlign = "center" }),
+        Row({ Label("咬钩与捕获震动", 13, C.ink, { whiteSpace = "nowrap" }),
+            Label(player.vibration and "开" or "关", 13, player.vibration and C.green or C.sub, { whiteSpace = "nowrap" }) }, 10,
+            { justifyContent = "space-between" }),
+        UI.Panel { width = "100%", children = { Button(player.vibration and "关 闭 震 动" or "开 启 震 动", "toggle-vibration", ToggleVibration, true) } },
+        Label("存档会在钓鱼、买卖、解锁后自动保存", 10, C.sub, { textAlign = "center" }),
+        UI.Panel { width = "100%", marginTop = 4, children = { Button("返 回", "back-home", GoHome, true) } },
+    } }
+end
+
 local function Fishing()
     local location = session.config.location or GameData.locationById.lake
+    local weather = session.config.weather or GameData.weathers[1]
     local theme = location.theme or { bg = C.bg, water = C.water }
-    return UI.Panel { width = "100%", gap = 10, children = {
-        Label(location.name .. " · 钓鱼中", 16, C.ink, { fontWeight = "bold", textAlign = "center" }),
-        UI.Panel {
-            width = "100%", height = 120, justifyContent = "center", alignItems = "center",
-            backgroundColor = theme.water, borderRadius = 4, borderWidth = 1, borderColor = C.line,
-            children = { Label("浮 标", 20, {250, 250, 245, 255}, { id = "bobber-icon", letterSpacing = 2 }) },
-        },
-        Label("正在抛竿…", 12, C.sub, { id = "fishing-text", textAlign = "center" }),
-        UI.Panel { width = "100%", marginTop = 6, children = { Button("收 线", "hook-button", DoHook) } },
-        Label("有鱼咬钩时，尽快点击收线", 9.5, C.sub, { textAlign = "center" }),
-    } }
+    local children = {
+        Label(location.name .. " · " .. weather.name, 16, C.ink, { fontWeight = "bold", textAlign = "center" }),
+    }
+    if session.config.eventFish then
+        children[#children + 1] = Label("限时鱼出现中！", 11, C.accent, { textAlign = "center" })
+    end
+    children[#children + 1] = UI.Panel {
+        width = "100%", height = 110, justifyContent = "center", alignItems = "center",
+        backgroundColor = theme.water, borderRadius = 4, borderWidth = 1, borderColor = C.line,
+        children = { Label("浮 标", 20, {250, 250, 245, 255}, { id = "bobber-icon", letterSpacing = 2 }) },
+    }
+    if showTutorial then
+        children[#children + 1] = Label("首次钓鱼：浮标下沉出现「！」时，尽快点下方「收线」。之后鱼标 O 进入绿色区域时点「收线」把它拉上来。", 10, C.accent,
+            { textAlign = "center", marginTop = 2 })
+    end
+    children[#children + 1] = Label("正在抛竿…", 12, C.sub, { id = "fishing-text", textAlign = "center" })
+    children[#children + 1] = UI.Panel { width = "100%", marginTop = 6, children = { Button("收 线", "hook-button", DoHook) } }
+    children[#children + 1] = Label("有鱼咬钩时，尽快点击收线", 9.5, C.sub, { textAlign = "center" })
+    return UI.Panel { width = "100%", gap = 10, children = children }
+end
+
+local function RenderBar(bobber, zone, zoneSize, width)
+    width = width or 20
+    local half = zoneSize / 2
+    local cells = {}
+    for i = 0, width - 1 do
+        local p = (i + 0.5) / width
+        if math.abs(p - zone) <= half then cells[i + 1] = "=" else cells[i + 1] = "-" end
+    end
+    local bi = math.floor(bobber * width) + 1
+    if bi < 1 then bi = 1 elseif bi > width then bi = width end
+    cells[bi] = "O"
+    return "[" .. table.concat(cells) .. "]"
 end
 
 local function Reeling()
     local fish = session.fish
     local rarity = fish and fish.rarity or "common"
-    local rarityColor = RARITY_COLOR[rarity] or C.sub
     local rod = session.config.rod
+    local line = session.config.line
     local zoneSize = fish and (fish.zoneSize * (1 + (rod and rod.zoneBonus or 0))) or 0.2
-    local tensionMax = (rod and rod.tensionMax) or 5
+    local tensionMax = ((rod and rod.tensionMax) or 5) + ((line and line.tensionBonus) or 0)
     return UI.Panel { width = "100%", gap = 10, children = {
         Label("上钩了！", 12, C.sub, { textAlign = "center", letterSpacing = 2 }),
         Row({ Label(fish and fish.name or "?", 22, C.ink, { fontWeight = "bold", whiteSpace = "nowrap" }),
-            Label(GameData.rarityLabel[rarity] or "", 11, rarityColor, { whiteSpace = "nowrap" }) }, 10,
+            Label(GameData.rarityLabel[rarity] or "", 11, RARITY_COLOR[rarity] or C.sub, { whiteSpace = "nowrap" }) }, 10,
             { justifyContent = "center", flexWrap = "wrap" }),
         Label(RenderBar(session.bobber, session.zone, zoneSize, 20), 16, C.ink,
             { id = "tension-bar", whiteSpace = "nowrap", textAlign = "center", letterSpacing = 1, marginTop = 6 }),
-        Label("耐力 " .. session.stamina .. " / " .. (fish and fish.stamina or 0), 11, C.sub,
-            { id = "stamina-text", textAlign = "center" }),
-        Label("鱼线 " .. session.tension .. " / " .. tensionMax, 11, C.sub,
-            { id = "tension-text", textAlign = "center" }),
+        Label("耐力 " .. session.stamina .. " / " .. (fish and fish.stamina or 0), 11, C.sub, { id = "stamina-text", textAlign = "center" }),
+        Label("鱼线 " .. session.tension .. " / " .. tensionMax, 11, C.sub, { id = "tension-text", textAlign = "center" }),
         Label("鱼标 O 在绿色区域时点击收线，绿区会跳动", 10, C.sub, { textAlign = "center" }),
         UI.Panel { width = "100%", marginTop = 6, children = { Button("收 线", "reel-button", DoReel) } },
     } }
@@ -361,21 +523,26 @@ local function Result()
         Label(GameData.rarityLabel[fish and fish.rarity or "common"], 11,
             RARITY_COLOR[fish and fish.rarity or "common"]) }, 10, { justifyContent = "center" }) }
     if caught then
-        inner[#inner + 1] = Label("价值 +" .. session.caughtValue .. " 金币", 13, C.accent, { textAlign = "center" })
-        inner[#inner + 1] = Label("图鉴 " .. player:CaughtCount() .. " / " .. player:TotalFish() .. " 种",
-            10.5, C.sub, { textAlign = "center" })
+        inner[#inner + 1] = Label(session.weight .. " 斤 · 价值 " .. session.caughtValue .. " 金币", 13, C.accent, { textAlign = "center" })
+        inner[#inner + 1] = Label("已放进背包（" .. player:InventoryCount() .. "/" .. INVENTORY_CAPACITY .. "）", 10.5, C.sub, { textAlign = "center" })
     else
-        inner[#inner + 1] = Label("换一种鱼饵或升级钓竿再试", 11, C.sub, { textAlign = "center" })
+        inner[#inner + 1] = Label("换鱼饵或升级装备再试", 11, C.sub, { textAlign = "center" })
     end
-    return UI.Panel { width = "100%", gap = 12, children = {
+    local children = {
         Label(title, 20, titleColor, { textAlign = "center", fontWeight = "bold" }),
         UI.Panel { width = "100%", padding = 18, gap = 6, backgroundColor = C.paper2,
             borderWidth = 1, borderColor = C.line, borderRadius = 3, children = inner },
-        UI.Panel { width = "100%", marginTop = 4,
-            children = { Button("再 钓 一 竿", "again-button", function() BeginFishing(session.config.location.id) end) } },
-        UI.Panel { width = "100%",
-            children = { Button("换 个 钓 点", "locations-button", GoLocations, true) } },
-    } }
+    }
+    if #lastAchievements > 0 then
+        local achNames = {}
+        for _, ach in ipairs(lastAchievements) do achNames[#achNames + 1] = ach.name end
+        children[#children + 1] = Label("成就达成：" .. table.concat(achNames, "、"), 11, C.accent, { textAlign = "center" })
+    end
+    children[#children + 1] = UI.Panel { width = "100%", marginTop = 4,
+        children = { Button("再 钓 一 竿", "again-button", function() BeginFishing(session.config.location.id) end) } }
+    children[#children + 1] = UI.Panel { width = "100%",
+        children = { Button("去 卖 鱼", "inventory-button", GoInventory, true) } }
+    return UI.Panel { width = "100%", gap = 12, children = children }
 end
 
 local function CreateUI()
@@ -384,6 +551,10 @@ local function CreateUI()
     elseif screen == "locations" then content = Locations()
     elseif screen == "shop" then content = Shop()
     elseif screen == "collection" then content = Collection()
+    elseif screen == "inventory" then content = Inventory()
+    elseif screen == "achievements" then content = Achievements()
+    elseif screen == "leaderboard" then content = LeaderboardScreen()
+    elseif screen == "settings" then content = Settings()
     elseif screen == "fishing" then content = Fishing()
     elseif screen == "reeling" then content = Reeling()
     else content = Result() end
@@ -424,11 +595,12 @@ function Start()
         theme = "default-taptap", scale = UI.Scale.DEFAULT,
         fonts = {{ family = "sans", weights = { normal = "Fonts/MiSans-Regular.ttf", bold = "Fonts/MiSans-Bold.ttf" } }},
     })
+    SaveLoad.Load(player)
     lastWidth, lastHeight = UI.GetWidth(), UI.GetHeight()
     CreateUI()
     SubscribeToEvent("Update", "HandleUpdate")
     print("[Fishing] 钓鱼大师已就绪：场地 " .. #GameData.locations .. "，鱼种 " .. #GameData.fish
-        .. "，钓竿 " .. #GameData.rods .. "，鱼饵 " .. #GameData.baits)
+        .. "，装备/饵/成就/排行榜/存档已接入")
 end
 
 local function FishingText()
@@ -441,6 +613,12 @@ end
 function HandleUpdate(eventType, eventData)
     local dt = math.max(0, eventData:GetFloat("TimeStep"))
     session:Tick(dt)
+
+    -- 咬钩瞬间震动
+    if lastPhase == "waiting" and session.phase == "biting" then
+        Vibrate("light")
+    end
+    lastPhase = session.phase
 
     if screen == "fishing" and root then
         local text = FishingText()
@@ -469,7 +647,8 @@ function HandleUpdate(eventType, eventData)
             local node = root:FindById("stamina-text")
             if node then node:SetText(staminaText) end
         end
-        local tensionMax = (rod and rod.tensionMax) or 5
+        local line = session.config.line
+        local tensionMax = ((rod and rod.tensionMax) or 5) + ((line and line.tensionBonus) or 0)
         local tensionText = "鱼线 " .. session.tension .. " / " .. tensionMax
         if tensionText ~= lastTension then
             lastTension = tensionText

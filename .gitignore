@@ -5,3 +5,32 @@ desktop.ini
 node_modules/
 dist/
 build/
+
+# Maker 引擎开发包与 Agent 文件（由 Maker 初始化时拉取，不提交）
+urhox-libs/
+engine-docs/
+examples/
+templates/
+schemas/
+tools/
+skills/
+AGENTS.md
+CLAUDE.md
+
+# 引擎/Agent 本地配置目录
+.claude/
+.codex/
+.cursor/
+.gemini/
+.emmylua/
+.installer/
+.maker/
+.agents/
+.cli/
+
+# 构建产物与运行状态
+.build/
+logs/
+.sce/
+.maker-preview/
+.tmp/
