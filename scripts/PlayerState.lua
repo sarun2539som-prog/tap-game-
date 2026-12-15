@@ -1,5 +1,4 @@
--- 玩家动态状态：金币、装备、图鉴、成就、背包、设置。纯逻辑，无引擎依赖。
--- 存档由 SaveLoad 模块负责序列化/反序列化本模块的字段。
+-- 玩家动态状态：金币、装备、图鉴、变异记录、钓竿强化、成就、背包、设置。纯逻辑。
 local GameData = require("GameData")
 
 local PlayerState = {}
@@ -18,15 +17,18 @@ function PlayerState.New()
     self.equippedHook = "basic_hook"
     self.equippedFloat = "basic_float"
     self.equippedBait = "worm"
-    self.baitCount = {} -- baitId -> number；worm 不限量
+    self.baitCount = {}
+    self.rodEnhance = {} -- rodId -> 强化等级
     self.selectedLocation = "lake"
     self.unlockedLocations = { lake = true }
     self.caught = {} -- fishId -> true
-    self.maxWeight = {} -- fishId -> 最大重量（斤）
+    self.maxWeight = {} -- fishId -> 最大重量
     self.maxWeightEver = 0
     self.caughtLegendary = false
-    self.inventory = {} -- 背包：{ {fishId, name, rarity, weight, value}, ... }
-    self.unlockedAchievements = {} -- achievementId -> true
+    self.caughtMutation = false
+    self.bestMutation = {} -- fishId -> 最高变异 id
+    self.inventory = {}
+    self.unlockedAchievements = {}
     self.seenTutorial = false
     self.vibration = true
     return self
@@ -57,8 +59,7 @@ function PlayerState:UnlockedLocationCount()
     return count
 end
 
--- 通用装备购买/装备
-function PlayerState:_buyEquip(ownedTable, def, equippedField)
+local function buyEquip(self, ownedTable, def, equippedField)
     if ownedTable[def.id] then
         self[equippedField] = def.id
         return true
@@ -68,26 +69,34 @@ function PlayerState:_buyEquip(ownedTable, def, equippedField)
     self[equippedField] = def.id
     return true
 end
-
-function PlayerState:BuyOrEquipRod(id)
-    return self:_buyEquip(self.ownedRods, GameData.rodById[id], "equippedRod")
-end
-function PlayerState:BuyOrEquipLine(id)
-    return self:_buyEquip(self.ownedLines, GameData.lineById[id], "equippedLine")
-end
-function PlayerState:BuyOrEquipHook(id)
-    return self:_buyEquip(self.ownedHooks, GameData.hookById[id], "equippedHook")
-end
-function PlayerState:BuyOrEquipFloat(id)
-    return self:_buyEquip(self.ownedFloats, GameData.floatById[id], "equippedFloat")
-end
+function PlayerState:BuyOrEquipRod(id) return buyEquip(self, self.ownedRods, GameData.rodById[id], "equippedRod") end
+function PlayerState:BuyOrEquipLine(id) return buyEquip(self, self.ownedLines, GameData.lineById[id], "equippedLine") end
+function PlayerState:BuyOrEquipHook(id) return buyEquip(self, self.ownedHooks, GameData.hookById[id], "equippedHook") end
+function PlayerState:BuyOrEquipFloat(id) return buyEquip(self, self.ownedFloats, GameData.floatById[id], "equippedFloat") end
 
 function PlayerState:OwnsRod(id) return self.ownedRods[id] == true end
 function PlayerState:OwnsLine(id) return self.ownedLines[id] == true end
 function PlayerState:OwnsHook(id) return self.ownedHooks[id] == true end
 function PlayerState:OwnsFloat(id) return self.ownedFloats[id] == true end
 
--- 鱼饵：消耗品。worm 不限量。
+-- 钓竿强化
+function PlayerState:GetRodEnhance(id) return self.rodEnhance[id] or 0 end
+function PlayerState:EnhanceCost(id)
+    local level = self:GetRodEnhance(id)
+    if level >= GameData.maxEnhance then return nil end
+    return GameData.enhanceCost(level)
+end
+function PlayerState:EnhanceRod(id)
+    local rod = GameData.rodById[id]
+    if not rod or not self:OwnsRod(id) then return false end
+    local level = self:GetRodEnhance(id)
+    if level >= GameData.maxEnhance then return false end
+    if not self:Spend(GameData.enhanceCost(level)) then return false end
+    self.rodEnhance[id] = level + 1
+    return true
+end
+
+-- 鱼饵消耗品
 function PlayerState:BaitAmount(id)
     if id == "worm" then return math.huge end
     return self.baitCount[id] or 0
@@ -103,9 +112,7 @@ function PlayerState:BuyBait(id, amount)
     self.equippedBait = id
     return true
 end
-function PlayerState:CanUseBait(id)
-    return id == "worm" or (self.baitCount[id] or 0) > 0
-end
+function PlayerState:CanUseBait(id) return id == "worm" or (self.baitCount[id] or 0) > 0 end
 function PlayerState:ConsumeBait(id)
     if id == "worm" then return true end
     if (self.baitCount[id] or 0) <= 0 then return false end
@@ -124,7 +131,7 @@ function PlayerState:SelectLocation(id)
     return true
 end
 
--- 图鉴与重量
+-- 图鉴、重量、变异
 function PlayerState:RecordCaught(fishId) self.caught[fishId] = true end
 function PlayerState:HasCaught(fishId) return self.caught[fishId] == true end
 function PlayerState:CaughtCount()
@@ -138,11 +145,18 @@ function PlayerState:RecordWeight(fishId, weight)
     if weight > self.maxWeightEver then self.maxWeightEver = weight end
 end
 function PlayerState:GetMaxWeight(fishId) return self.maxWeight[fishId] or 0 end
+function PlayerState:RecordMutation(fishId, mutationId)
+    if not mutationId or mutationId == "normal" then return end
+    self.caughtMutation = true
+    local current = self:GetBestMutation(fishId)
+    if (GameData.mutationRank[mutationId] or 0) > (GameData.mutationRank[current] or 0) then
+        self.bestMutation[fishId] = mutationId
+    end
+end
+function PlayerState:GetBestMutation(fishId) return self.bestMutation[fishId] or "normal" end
 
 -- 背包与卖鱼
-function PlayerState:AddToInventory(entry)
-    table.insert(self.inventory, entry)
-end
+function PlayerState:AddToInventory(entry) table.insert(self.inventory, entry) end
 function PlayerState:InventoryCount() return #self.inventory end
 function PlayerState:SellFish(index)
     local entry = self.inventory[index]
@@ -153,9 +167,7 @@ function PlayerState:SellFish(index)
 end
 function PlayerState:SellAll()
     local total = 0
-    for _, entry in ipairs(self.inventory) do
-        total = total + entry.value
-    end
+    for _, entry in ipairs(self.inventory) do total = total + entry.value end
     self.inventory = {}
     self:Earn(total)
     return total
@@ -173,15 +185,15 @@ function PlayerState:OwnedRodCount()
     for _ in pairs(self.ownedRods) do count = count + 1 end
     return count
 end
-
---- 检查所有未达成成就，返回新解锁的成就列表。
 function PlayerState:CheckAchievements()
     local unlocked = {}
     local conditions = {
         first_catch = function() return self:CaughtCount() >= 1 end,
         catch_10 = function() return self:CaughtCount() >= 10 end,
+        catch_25 = function() return self:CaughtCount() >= 25 end,
         catch_all = function() return self:CaughtCount() >= #GameData.fish end,
         legendary = function() return self.caughtLegendary end,
+        mutation = function() return self.caughtMutation end,
         big_fish = function() return self.maxWeightEver >= 20 end,
         rich = function() return self.totalEarned >= 5000 end,
         unlock_all = function() return self:UnlockedLocationCount() >= #GameData.locations end,

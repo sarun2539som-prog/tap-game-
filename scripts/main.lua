@@ -19,6 +19,12 @@ local C = {
 local RARITY_COLOR = {
     common = {130, 140, 130, 255}, uncommon = {104, 160, 96, 255},
     rare = {88, 140, 190, 255}, epic = {150, 96, 190, 255}, legendary = {214, 164, 52, 255},
+    mythic = {214, 90, 60, 255}, secret = {190, 60, 190, 255},
+}
+
+local MUTATION_COLOR = {
+    shiny = {120, 200, 220, 255}, giant = {220, 130, 60, 255},
+    golden = {230, 190, 40, 255}, mythic = {200, 80, 200, 255},
 }
 
 local INVENTORY_CAPACITY = 20
@@ -76,6 +82,20 @@ local function HookDef() return GameData.hookById[player.equippedHook] end
 local function FloatDef() return GameData.floatById[player.equippedFloat] end
 local function Bait() return GameData.baitById[player.equippedBait] end
 
+--- 返回强化后的钓竿属性（强化等级叠加绿区/鱼线/运气）
+local function EnhancedRod()
+    local rod = Rod()
+    local enhance = player:GetRodEnhance(rod.id)
+    if enhance <= 0 then return rod end
+    return {
+        id = rod.id, name = rod.name, cost = rod.cost, desc = rod.desc,
+        zoneBonus = rod.zoneBonus + enhance * GameData.enhanceZoneBonus,
+        tensionMax = rod.tensionMax + math.floor(enhance / 2),
+        luck = rod.luck + enhance * GameData.enhanceLuck,
+        speedReduce = rod.speedReduce,
+    }
+end
+
 local function SaveNow() SaveLoad.Save(player) end
 
 local function Vibrate(kind)
@@ -123,7 +143,7 @@ local function BeginFishing(locationId)
     showTutorial = not player.seenTutorial
     if showTutorial then player.seenTutorial = true; SaveNow() end
     session:SetConfig({
-        rod = Rod(), line = LineDef(), hook = HookDef(), float = FloatDef(),
+        rod = EnhancedRod(), line = LineDef(), hook = HookDef(), float = FloatDef(),
         bait = Bait(), location = location, weather = weather, eventFish = eventFish,
     })
     if session:Start() then
@@ -149,11 +169,14 @@ local function DoReel()
         if session.result == "caught" then
             local fish = session.fish
             if GameData.fishById[fish.id] then player:RecordCaught(fish.id) end
-            if fish.rarity == "legendary" then player.caughtLegendary = true end
+            if fish.rarity == "legendary" or fish.rarity == "mythic" or fish.rarity == "secret" then
+                player.caughtLegendary = true
+            end
             player:RecordWeight(fish.id, session.weight)
+            player:RecordMutation(fish.id, session.mutation)
             player:AddToInventory({
                 fishId = fish.id, name = fish.name, rarity = fish.rarity,
-                weight = session.weight, value = session.caughtValue,
+                weight = session.weight, value = session.caughtValue, mutation = session.mutation,
             })
             lastAchievements = player:CheckAchievements()
             Leaderboard.Update(player)
@@ -166,6 +189,12 @@ local function DoReel()
 end
 
 local function BuyOrEquipRod(id) player:BuyOrEquipRod(id); lastAchievements = player:CheckAchievements(); SaveNow(); rebuild = true end
+local function EnhanceRod(id)
+    if player:EnhanceRod(id) then
+        lastAchievements = player:CheckAchievements()
+        SaveNow(); rebuild = true
+    end
+end
 local function BuyOrEquipLine(id) player:BuyOrEquipLine(id); SaveNow(); rebuild = true end
 local function BuyOrEquipHook(id) player:BuyOrEquipHook(id); SaveNow(); rebuild = true end
 local function BuyOrEquipFloat(id) player:BuyOrEquipFloat(id); SaveNow(); rebuild = true end
@@ -293,9 +322,35 @@ local function Shop()
     }
     if shopTab == "rod" then
         for _, def in ipairs(GameData.rods) do
-            children[#children + 1] = EquipCard(def, player:OwnsRod(def.id), player.equippedRod == def.id,
-                "绿区 +" .. math.floor(def.zoneBonus * 100) .. "% · 鱼线 " .. def.tensionMax .. " · 运气 +" .. def.luck,
-                function() BuyOrEquipRod(def.id) end)
+            local owned = player:OwnsRod(def.id)
+            local equipped = player.equippedRod == def.id
+            local enhance = player:GetRodEnhance(def.id)
+            local status = equipped and "使用中" or (owned and "已拥有" or (def.cost .. " 金币"))
+            local card = {
+                Row({ Label(def.name, 14, C.ink, { fontWeight = "bold" }),
+                    Label(status, 10, equipped and C.accent or C.sub, { whiteSpace = "nowrap" }) }, 8),
+                Label(def.desc, 10.5, C.sub, {}),
+                Label("绿区 +" .. math.floor(def.zoneBonus * 100) .. "% · 鱼线 " .. def.tensionMax .. " · 运气 +" .. def.luck, 10, C.sub, {}),
+            }
+            if owned then
+                card[#card + 1] = Label("强化 +" .. enhance .. " / " .. GameData.maxEnhance, 11, enhance > 0 and C.accent or C.sub, {})
+                if not equipped then
+                    card[#card + 1] = UI.Panel { width = "100%", marginTop = 4,
+                        children = { Button("装 备", "rod-" .. def.id, function() BuyOrEquipRod(def.id) end, true) } }
+                end
+                if enhance < GameData.maxEnhance then
+                    card[#card + 1] = UI.Panel { width = "100%", marginTop = 4,
+                        children = { Button("强 化 · " .. GameData.enhanceCost(enhance) .. " 金币", "enhance-" .. def.id, function() EnhanceRod(def.id) end, true) } }
+                else
+                    card[#card + 1] = Label("已满级", 10, C.green, { textAlign = "center" })
+                end
+            else
+                card[#card + 1] = UI.Panel { width = "100%", marginTop = 4,
+                    children = { Button("购 买", "rod-" .. def.id, function() BuyOrEquipRod(def.id) end) } }
+            end
+            children[#children + 1] = UI.Panel { width = "100%", padding = 12, gap = 5,
+                backgroundColor = equipped and C.paper2 or C.paper, borderWidth = 1,
+                borderColor = equipped and C.accent or C.line, borderRadius = 3, children = card }
         end
     elseif shopTab == "line" then
         for _, def in ipairs(GameData.lines) do
@@ -350,11 +405,16 @@ local function Collection()
             local fish = GameData.fishById[entry.id]
             if player:HasCaught(fish.id) then
                 local maxW = player:GetMaxWeight(fish.id)
-                children[#children + 1] = Row({
+                local mutation = player:GetBestMutation(fish.id)
+                local row = {
                     Label(fish.name, 12, C.ink, { whiteSpace = "nowrap" }),
                     Label(GameData.rarityLabel[fish.rarity], 10, RARITY_COLOR[fish.rarity], { whiteSpace = "nowrap" }),
                     Label("最大 " .. maxW .. " 斤", 10, C.sub, { whiteSpace = "nowrap" }),
-                }, 8)
+                }
+                if mutation ~= "normal" and GameData.mutationById[mutation] then
+                    row[#row + 1] = Label(GameData.mutationById[mutation].name, 10, MUTATION_COLOR[mutation], { whiteSpace = "nowrap" })
+                end
+                children[#children + 1] = Row(row, 8)
             else
                 children[#children + 1] = Label("？？？", 12, C.sub, {})
             end
@@ -523,6 +583,13 @@ local function Result()
         Label(GameData.rarityLabel[fish and fish.rarity or "common"], 11,
             RARITY_COLOR[fish and fish.rarity or "common"]) }, 10, { justifyContent = "center" }) }
     if caught then
+        if session.mutation ~= "normal" then
+            local mutation = GameData.mutationById[session.mutation]
+            if mutation then
+                inner[#inner + 1] = Label("变异 · " .. mutation.name, 12, MUTATION_COLOR[session.mutation] or C.accent,
+                    { textAlign = "center", fontWeight = "bold" })
+            end
+        end
         inner[#inner + 1] = Label(session.weight .. " 斤 · 价值 " .. session.caughtValue .. " 金币", 13, C.accent, { textAlign = "center" })
         inner[#inner + 1] = Label("已放进背包（" .. player:InventoryCount() .. "/" .. INVENTORY_CAPACITY .. "）", 10.5, C.sub, { textAlign = "center" })
     else

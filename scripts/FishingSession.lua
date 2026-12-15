@@ -35,6 +35,7 @@ function Session:Reset()
     self.fish = nil
     self.weight = 0
     self.caughtValue = 0
+    self.mutation = "normal"
     self.castTimer = 0
     self.waitTimer = 0
     self.biteTimer = 0
@@ -56,6 +57,7 @@ function Session:Start()
     self.fish = nil
     self.weight = 0
     self.caughtValue = 0
+    self.mutation = "normal"
     self.result = nil
     return true
 end
@@ -192,11 +194,32 @@ function Session:_finish(reason)
     self.phase = PHASE.result
     self.result = reason
     if reason == "caught" then
+        self.mutation = self:_rollMutation()
+        local mutation = GameData.mutationById[self.mutation]
         local raw = self:_rand(self.fish.weightMin, self.fish.weightMax)
+        if mutation then raw = raw * mutation.weightMult end
         self.weight = math.floor(raw * 100 + 0.5) / 100
         local weightBase = (self.fish.weightMin + self.fish.weightMax) / 2
-        self.caughtValue = math.max(1, math.floor(self.fish.value * self.weight / weightBase + 0.5))
+        local value = self.fish.value * self.weight / weightBase
+        if mutation then value = value * mutation.valueMult end
+        self.caughtValue = math.max(1, math.floor(value + 0.5))
     end
+end
+
+--- 捕获时按运气 roll 变异（从高稀有到低稀有判断）
+function Session:_rollMutation()
+    local luck = (self.config.rod and self.config.rod.luck or 0)
+        + (self.config.hook and self.config.hook.luck or 0)
+        + (self.config.bait and self.config.bait.luck or 0)
+        + (self.config.weather and self.config.weather.luckBonus or 0)
+    local luckFactor = 1 + luck * 0.05
+    for i = #GameData.mutations, 1, -1 do
+        local mutation = GameData.mutations[i]
+        if self:_rand(0, 1) < mutation.base * luckFactor then
+            return mutation.id
+        end
+    end
+    return "normal"
 end
 
 function Session:_rand(a, b)
