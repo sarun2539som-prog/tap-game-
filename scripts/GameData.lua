@@ -101,7 +101,7 @@ GameData.fish = {
 
 -- 场地（钓点）
 GameData.locations = {
-    { id = "lake", name = "湖泊", unlockCost = 0, desc = "平静的淡水湖，适合新手练习。",
+    { id = "lake", name = "湖泊", unlockCost = 0, desc = "平静的淡水湖，适合新手练习。", completeReward = 100,
       theme = { bg = {26, 48, 74, 255}, water = {38, 88, 132, 255} },
       fish = {
         { id = "crucian", weight = 100 }, { id = "carp", weight = 100 },
@@ -110,7 +110,7 @@ GameData.locations = {
         { id = "mandarinfish", weight = 10 }, { id = "softshell_turtle", weight = 8 },
         { id = "koi", weight = 3 }, { id = "golden_koi", weight = 0.4 },
       } },
-    { id = "river", name = "河流", unlockCost = 100, desc = "湍急的河流，鱼儿更有力气。",
+    { id = "river", name = "河流", unlockCost = 100, desc = "湍急的河流，鱼儿更有力气。", completeReward = 300,
       theme = { bg = {30, 54, 60, 255}, water = {44, 98, 110, 255} },
       fish = {
         { id = "whitebait", weight = 100 }, { id = "gudgeon", weight = 100 },
@@ -119,7 +119,7 @@ GameData.locations = {
         { id = "catfish", weight = 10 }, { id = "snakehead", weight = 9 },
         { id = "giant_salamander", weight = 2 }, { id = "river_spirit", weight = 0.25 },
       } },
-    { id = "coast", name = "海岸", unlockCost = 500, desc = "咸咸的海风，藏着更值钱的鱼。",
+    { id = "coast", name = "海岸", unlockCost = 500, desc = "咸咸的海风，藏着更值钱的鱼。", completeReward = 600,
       theme = { bg = {20, 52, 82, 255}, water = {36, 96, 150, 255} },
       fish = {
         { id = "sardine", weight = 100 }, { id = "herring", weight = 100 },
@@ -128,7 +128,7 @@ GameData.locations = {
         { id = "spanish_mackerel", weight = 10 }, { id = "tuna", weight = 9 },
         { id = "sailfish", weight = 2 }, { id = "mermaid", weight = 0.25 },
       } },
-    { id = "deep_sea", name = "深海", unlockCost = 2000, desc = "漆黑的深海，传说在等你。",
+    { id = "deep_sea", name = "深海", unlockCost = 2000, desc = "漆黑的深海，传说在等你。", completeReward = 1000,
       theme = { bg = {12, 22, 42, 255}, water = {20, 44, 86, 255} },
       fish = {
         { id = "lanternfish", weight = 100 }, { id = "krill", weight = 100 },
@@ -137,7 +137,7 @@ GameData.locations = {
         { id = "shark", weight = 10 }, { id = "giant_octopus", weight = 9 },
         { id = "giant_squid", weight = 2 }, { id = "leviathan", weight = 0.4 },
       } },
-    { id = "swamp", name = "沼泽", unlockCost = 1000, desc = "湿气氤氲的沼泽，藏着隐秘的生灵。",
+    { id = "swamp", name = "沼泽", unlockCost = 1000, desc = "湿气氤氲的沼泽，藏着隐秘的生灵。", completeReward = 800,
       theme = { bg = {28, 40, 34, 255}, water = {48, 74, 52, 255} },
       fish = {
         { id = "loach", weight = 100 }, { id = "ricefish", weight = 100 },
@@ -146,7 +146,7 @@ GameData.locations = {
         { id = "giant_eel", weight = 10 }, { id = "alligator_gar", weight = 9 },
         { id = "swamp_dragon", weight = 2 }, { id = "bog_guardian", weight = 0.25 },
       } },
-    { id = "ice_lake", name = "冰湖", unlockCost = 2500, desc = "冰封的湖面，鱼都更有韧性。",
+    { id = "ice_lake", name = "冰湖", unlockCost = 2500, desc = "冰封的湖面，鱼都更有韧性。", completeReward = 1200,
       theme = { bg = {22, 44, 64, 255}, water = {36, 72, 110, 255} },
       fish = {
         { id = "arctic_char", weight = 100 }, { id = "whitefish", weight = 100 },

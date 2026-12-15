@@ -171,6 +171,12 @@ local function DoReel()
                 weight = session.weight, value = session.caughtValue, mutation = session.mutation,
             })
             lastAchievements = player:CheckAchievements()
+            local collectionRewards = player:CheckCollectionRewards()
+            if #collectionRewards > 0 then
+                local total = 0
+                for _, loc in ipairs(collectionRewards) do total = total + loc.completeReward end
+                toast = "图鉴集齐！+" .. total .. " 金币"
+            end
             Vibrate("medium")
             SaveNow()
         end
@@ -416,7 +422,20 @@ local function Collection()
         Label("已发现 " .. player:CaughtCount() .. " / " .. player:TotalFish() .. " 种", 11, C.sub, { textAlign = "center" }),
     }
     for _, loc in ipairs(GameData.locations) do
-        children[#children + 1] = Label(loc.name, 13, C.ink, { fontWeight = "bold", marginTop = 4 })
+        local caught = player:LocationCaughtCount(loc.id)
+        local total = #loc.fish
+        local complete = player:IsCollectionComplete(loc.id)
+        local claimed = player:HasClaimedCollectionReward(loc.id)
+        local titleRow = {
+            Label(loc.name, 13, C.ink, { fontWeight = "bold", whiteSpace = "nowrap" }),
+            Label(caught .. "/" .. total, 11, complete and C.green or C.sub, { whiteSpace = "nowrap" }),
+        }
+        if claimed then
+            titleRow[#titleRow + 1] = Label("已领奖", 10, C.green, { whiteSpace = "nowrap" })
+        elseif complete then
+            titleRow[#titleRow + 1] = Label("集齐 +" .. loc.completeReward, 10, C.accent, { whiteSpace = "nowrap" })
+        end
+        children[#children + 1] = Row(titleRow, 8)
         for _, entry in ipairs(loc.fish) do
             local fish = GameData.fishById[entry.id]
             if player:HasCaught(fish.id) then

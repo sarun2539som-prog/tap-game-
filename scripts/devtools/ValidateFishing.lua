@@ -127,6 +127,15 @@ local function TestPlayerState()
     player:CheckAchievements()
     V.assert(player:HasAchievement("first_catch"), "首钓成就达成")
     V.assert(player:HasAchievement("mutation"), "变异成就达成")
+    -- 图鉴集齐奖励
+    local lake = GameData.locationById.lake
+    for _, entry in ipairs(lake.fish) do
+        player:RecordCaught(entry.id)
+    end
+    local claimed = player:CheckCollectionRewards()
+    V.assert(#claimed == 1 and claimed[1].id == "lake", "集齐湖泊获奖励")
+    V.assert(player:HasClaimedCollectionReward("lake"), "标记已领奖")
+    V.assert(#player:CheckCollectionRewards() == 0, "重复领奖被忽略")
 end
 
 V.atFrame(10, function()
