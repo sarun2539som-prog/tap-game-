@@ -26,6 +26,49 @@ local MUTATION_COLOR = {
     golden = {230, 190, 40, 255}, mythic = {200, 80, 200, 255},
 }
 
+-- 钓点 → 背景/波光图文件名
+local LOCATION_BG = {
+    lake = { bg = "lake_bg", glint = "lake_glint" },
+    river = { bg = "river_bg", glint = "river_glint" },
+    coast = { bg = "coast_bg", glint = "coast_glint" },
+    deep_sea = { bg = "deep_sea_bg", glint = "deep_sea_glint" },
+    swamp = { bg = "swamp_bg", glint = "swamp_glint" },
+    ice_lake = { bg = "ice_bg", glint = "ice_glint" },
+}
+
+-- 鱼 id → 图文件名（60 种鱼全部精确映射）
+local FISH_IMAGE_BY_ID = {
+    crucian = "fish_crucian", carp = "fish_carp", koi = "fish_koi", golden_koi = "fish_golden_koi",
+    grasscarp = "fish_grasscarp", bream = "fish_bream", blackcarp = "fish_blackcarp",
+    silvercarp = "fish_silvercarp", mandarinfish = "fish_mandarinfish", softshell_turtle = "fish_softshell_turtle",
+    whitebait = "fish_whitebait", gudgeon = "fish_gudgeon", opsariichthys = "fish_opsariichthys",
+    bitterling = "fish_bitterling", bass = "fish_bass", culter = "fish_culter", catfish = "fish_catfish",
+    snakehead = "fish_snakehead", giant_salamander = "fish_giant_salamander", river_spirit = "fish_river_spirit",
+    sardine = "fish_sardine", herring = "fish_herring", flounder = "fish_flounder", sea_perch = "fish_sea_perch",
+    sea_bream = "fish_sea_bream", grouper = "fish_grouper", spanish_mackerel = "fish_spanish_mackerel",
+    tuna = "fish_tuna", sailfish = "fish_sailfish", mermaid = "fish_mermaid",
+    lanternfish = "fish_lanternfish", krill = "fish_krill", octopus = "fish_octopus", jellyfish = "fish_jellyfish",
+    sunfish = "fish_sunfish", manta_ray = "fish_manta_ray", shark = "fish_shark", giant_octopus = "fish_giant_octopus",
+    giant_squid = "fish_giant_squid", leviathan = "fish_leviathan",
+    loach = "fish_loach", ricefish = "fish_ricefish", swamp_eel = "fish_swamp_eel", bullfrog = "fish_bullfrog",
+    mudskipper = "fish_mudskipper", water_snake = "fish_water_snake", giant_eel = "fish_giant_eel",
+    alligator_gar = "fish_alligator_gar", swamp_dragon = "fish_swamp_dragon", bog_guardian = "fish_bog_guardian",
+    arctic_char = "fish_arctic_char", whitefish = "fish_whitefish", grayling = "fish_grayling", burbot = "fish_burbot",
+    salmon = "fish_salmon", trout = "fish_trout", pike = "fish_pike", sturgeon = "fish_sturgeon",
+    ice_dragonfish = "fish_ice_dragonfish", frost_leviathan = "fish_frost_leviathan",
+}
+-- 稀有度 → 鱼图（兕底）
+local FISH_IMAGE_BY_RARITY = {
+    common = "fish_crucian", uncommon = "fish_carp", rare = "fish_koi",
+    epic = "fish_koi", legendary = "fish_koi", mythic = "fish_golden_koi", secret = "fish_golden_koi",
+}
+local function FishImage(fish)
+    if not fish then return "fish_crucian.jpg" end
+    local name = FISH_IMAGE_BY_ID[fish.id] or FISH_IMAGE_BY_RARITY[fish.rarity] or "fish_crucian"
+    if fish.id == "bullfrog" then return name .. ".png" end
+    return name .. ".jpg"
+end
+
 local INVENTORY_CAPACITY = 20
 
 local player = PlayerState.New()
@@ -37,6 +80,9 @@ local showTutorial = false
 local lastAchievements = {}
 local toast = nil
 local rebuild = false
+local waterTime = 0
+local bobberPhase = ""
+local fishAnimated = false
 local lastWidth, lastHeight = 0, 0
 local lastBar, lastStamina, lastTension, lastFishingText = "", "", "", ""
 local lastPhase = "idle"
@@ -140,6 +186,7 @@ local function BeginFishing(locationId)
     })
     if session:Start() then
         lastBar, lastStamina, lastTension, lastFishingText = "", "", "", ""
+        bobberPhase = ""
         screen = "fishing"
         rebuild = true
     end
@@ -149,6 +196,7 @@ local function DoHook()
     if session.phase ~= "biting" then return end
     if session:Hook() then
         lastBar, lastStamina, lastTension = "", "", ""
+        fishAnimated = false
         screen = "reeling"
         rebuild = true
     end
@@ -578,25 +626,13 @@ end
 local function Fishing()
     local location = session.config.location or GameData.locationById.lake
     local weather = session.config.weather or GameData.weathers[1]
-    local theme = location.theme or { bg = C.bg, water = C.water }
-    local children = {
-        Label(location.name .. " · " .. weather.name, 16, C.ink, { fontWeight = "bold", textAlign = "center" }),
-    }
-    if session.config.eventFish then
-        children[#children + 1] = Label("限时鱼出现中！", 11, C.accent, { textAlign = "center" })
-    end
-    children[#children + 1] = UI.Panel {
-        width = "100%", height = 110, justifyContent = "center", alignItems = "center",
-        backgroundColor = theme.water, borderRadius = 4, borderWidth = 1, borderColor = C.line,
-        children = { Label("浮 标", 20, {250, 250, 245, 255}, { id = "bobber-icon", letterSpacing = 2 }) },
-    }
+    local children = {}
     if showTutorial then
-        children[#children + 1] = Label("首次钓鱼：浮标下沉出现「！」时，尽快点下方「收线」。之后鱼标 O 进入绿色区域时点「收线」把它拉上来。", 10, C.accent,
-            { textAlign = "center", marginTop = 2 })
+        children[#children + 1] = Label("首次钓鱼：浮标下沉出现「！」时，尽快点下方「收线」。", 10, C.accent, { textAlign = "center" })
     end
-    children[#children + 1] = Label("正在抛竿…", 12, C.sub, { id = "fishing-text", textAlign = "center" })
+    children[#children + 1] = Label("正在抛竿…", 12, C.ink, { id = "fishing-text", textAlign = "center" })
     children[#children + 1] = UI.Panel { width = "100%", marginTop = 6, children = { Button("收 线", "hook-button", DoHook) } }
-    children[#children + 1] = Label("有鱼咬钩时，尽快点击收线", 9.5, C.sub, { textAlign = "center" })
+    children[#children + 1] = Label(location.name .. " · " .. weather.name, 10, C.sub, { textAlign = "center" })
     return UI.Panel { width = "100%", gap = 10, children = children }
 end
 
@@ -687,6 +723,50 @@ local function CreateUI()
     elseif screen == "fishing" then content = Fishing()
     elseif screen == "reeling" then content = Reeling()
     else content = Result() end
+
+    -- 钓鱼/拉扯场景用完整背景 + 波光层（lighter 混合叠加在水面）
+    if screen == "fishing" or screen == "reeling" then
+        local locId = session.config.location and session.config.location.id or "lake"
+        local locBg = LOCATION_BG[locId] or LOCATION_BG.lake
+        local bgChildren = {
+            UI.Panel { position = "absolute", top = 0, left = 0, right = 0, bottom = 0,
+                backgroundImage = "image/" .. locBg.bg .. ".jpg", backgroundFit = "cover" },
+            UI.Panel { id = "glint-layer", position = "absolute", left = 0, right = 0, top = "40%", height = "45%",
+                backgroundImage = "image/" .. locBg.glint .. ".jpg", backgroundFit = "cover", blendMode = "lighter", backgroundImageOpacity = 0.7 },
+            UI.Panel { id = "bobber", position = "absolute", left = "50%", top = "44%", width = 30, height = 46,
+                marginLeft = -15, opacity = 0,
+                children = {
+                    UI.Panel { position = "absolute", left = "50%", top = 0, width = 3, height = 20, marginLeft = -1.5, backgroundColor = {255, 255, 255, 255} },
+                    UI.Panel { position = "absolute", left = 0, top = 16, width = 30, height = 30, borderRadius = 15,
+                        backgroundColor = {220, 60, 50, 255}, borderWidth = 2, borderColor = {255, 255, 255, 255},
+                        boxShadow = { x = 0, y = 2, blur = 8, color = {0, 0, 0, 90} } },
+                } },
+        }
+        -- 拉扯场景显示鱼图（按稀有度选择代表图）
+        if screen == "reeling" and session.fish then
+            local fishImage = FishImage(session.fish)
+            bgChildren[#bgChildren + 1] = UI.Panel {
+                id = "fish-sprite", position = "absolute", left = "50%", top = "36%", width = 200, height = 130,
+                marginLeft = -100, backgroundImage = "image/" .. fishImage, backgroundFit = "contain",
+                opacity = 0, borderRadius = 12, backgroundColor = {255, 255, 255, 70 },
+            }
+        end
+        bgChildren[#bgChildren + 1] = UI.SafeAreaView {
+            width = "100%", height = "100%", nativeMenuInset = true, paddingHorizontal = 12, paddingVertical = 12,
+            children = { UI.Panel {
+                width = "100%", flexGrow = 1, justifyContent = "flex-end",
+                children = { UI.Panel {
+                    width = "100%", padding = 14, backgroundColor = {255, 255, 255, 215}, borderRadius = 8, borderWidth = 1, borderColor = C.line,
+                    children = { content },
+                } },
+            } },
+        }
+        root = UI.Panel { id = "fish-root", width = "100%", height = "100%", backgroundColor = C.bg, children = bgChildren }
+        UI.SetRoot(root, true)
+        rebuild = false
+        return
+    end
+
     local narrow = UI.GetWidth() < 550
     local insets = UI.GetSafeAreaInsets()
     local minPageHeight = math.max(0, UI.GetHeight() - insets.top - insets.bottom - 24)
@@ -743,6 +823,15 @@ function HandleUpdate(eventType, eventData)
     local dt = math.max(0, eventData:GetFloat("TimeStep"))
     session:Tick(dt)
 
+    -- 波光层动画（水平漂移 + 轻微起伏，模拟水面波光）
+    waterTime = waterTime + dt
+    if (screen == "fishing" or screen == "reeling") and root then
+        local glint = root:FindById("glint-layer")
+        if glint then
+            glint:SetStyle({ translateX = math.sin(waterTime * 0.8) * 20, translateY = math.sin(waterTime * 2.5) * 4 })
+        end
+    end
+
     -- 咬钩瞬间震动
     if lastPhase == "waiting" and session.phase == "biting" then
         Vibrate("light")
@@ -755,12 +844,48 @@ function HandleUpdate(eventType, eventData)
             lastFishingText = text
             local label = root:FindById("fishing-text")
             if label then label:SetText(text) end
-            local bobber = root:FindById("bobber-icon")
-            if bobber then bobber:SetText(session.phase == "biting" and "！！！" or "浮 标") end
+        end
+        -- 浮标动作动画：按阶段切换 抛竿飞入 / 等待漂浮 / 咬钩下沉
+        local bobber = root:FindById("bobber")
+        if bobber and session.phase ~= bobberPhase then
+            bobberPhase = session.phase
+            bobber:StopAnimation()
+            if session.phase == "casting" then
+                bobber:Animate({
+                    keyframes = { [0] = { translateY = -520, opacity = 0 }, [0.7] = { translateY = 0, opacity = 1 }, [1] = { translateY = 6, opacity = 1 } },
+                    duration = 1.0, easing = "easeIn", fillMode = "forwards",
+                })
+            elseif session.phase == "waiting" then
+                bobber:Animate({
+                    keyframes = { [0] = { translateY = 0 }, [0.5] = { translateY = -6 }, [1] = { translateY = 0 } },
+                    duration = 2.2, easing = "easeInOut", loop = true,
+                })
+            elseif session.phase == "biting" then
+                bobber:Animate({
+                    keyframes = { [0] = { translateY = 0 }, [0.2] = { translateY = 24 }, [0.4] = { translateY = -6 }, [0.6] = { translateY = 16 }, [1] = { translateY = 0 } },
+                    duration = 0.5, loop = true,
+                })
+            end
         end
     end
 
     if screen == "reeling" and root then
+        -- 鱼挣扎摆动动画（进入拉扯后触发一次）
+        local fishSprite = root:FindById("fish-sprite")
+        if fishSprite and not fishAnimated then
+            fishAnimated = true
+            fishSprite:SetStyle({ opacity = 1 })
+            fishSprite:Animate({
+                keyframes = {
+                    [0] = { translateX = -18, rotate = -7, translateY = 0 },
+                    [0.25] = { translateX = 18, rotate = 7, translateY = -9 },
+                    [0.5] = { translateX = -18, rotate = -7, translateY = 0 },
+                    [0.75] = { translateX = 18, rotate = 7, translateY = -9 },
+                    [1] = { translateX = -18, rotate = -7, translateY = 0 },
+                },
+                duration = 1.2, loop = true, easing = "easeInOut",
+            })
+        end
         local fish = session.fish
         local rod = session.config.rod
         local zoneSize = fish and (fish.zoneSize * (1 + (rod and rod.zoneBonus or 0))) or 0.2
