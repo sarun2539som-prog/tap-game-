@@ -63,10 +63,9 @@ local FISH_IMAGE_BY_RARITY = {
     epic = "fish_koi", legendary = "fish_koi", mythic = "fish_golden_koi", secret = "fish_golden_koi",
 }
 local function FishImage(fish)
-    if not fish then return "fish_crucian.jpg" end
+    if not fish then return "fish_crucian.png" end
     local name = FISH_IMAGE_BY_ID[fish.id] or FISH_IMAGE_BY_RARITY[fish.rarity] or "fish_crucian"
-    if fish.id == "bullfrog" then return name .. ".png" end
-    return name .. ".jpg"
+    return name .. ".png"
 end
 
 local INVENTORY_CAPACITY = 20
@@ -83,6 +82,7 @@ local rebuild = false
 local waterTime = 0
 local bobberPhase = ""
 local fishAnimated = false
+local catchAnimating = false
 local lastWidth, lastHeight = 0, 0
 local lastBar, lastStamina, lastTension, lastFishingText = "", "", "", ""
 local lastPhase = "idle"
@@ -202,6 +202,70 @@ local function DoHook()
     end
 end
 
+local function PlayCatchAnimation()
+    catchAnimating = true
+    local fish = root and root:FindById("fish-sprite")
+    local finish = function()
+        -- 背包提示弹出
+        local bag = root and root:FindById("bag-pop")
+        if bag then
+            bag:Animate({
+                keyframes = {
+                    [0] = { scale = 0.5, opacity = 0 },
+                    [0.4] = { scale = 1.3, opacity = 1 },
+                    [0.7] = { scale = 1.0, opacity = 1 },
+                    [1] = { scale = 1.0, opacity = 1 },
+                },
+                duration = 0.4,
+                onComplete = function()
+                    catchAnimating = false
+                    screen = "result"
+                    rebuild = true
+                end,
+            })
+        else
+            catchAnimating = false
+            screen = "result"
+            rebuild = true
+        end
+    end
+    if fish then
+        fish:StopAnimation()
+        fish:Animate({
+            keyframes = {
+                [0] = { translateY = 0, translateX = 0, rotate = 0, scale = 1, opacity = 1 },
+                [0.15] = { translateY = -170, translateX = 40, rotate = -22, scale = 1.15, opacity = 1 },
+                [0.4] = { translateY = -380, translateX = -25, rotate = 18, scale = 0.85, opacity = 1 },
+                [0.65] = { translateY = -60, translateX = 15, rotate = 0, scale = 0.45, opacity = 1 },
+                [1] = { translateY = 820, translateX = 0, rotate = 0, scale = 0.15, opacity = 0 },
+            },
+            duration = 1.3, easing = "easeInOut",
+            onComplete = finish,
+        })
+    else
+        finish()
+    end
+    -- 水花飞溅
+    local splash = root and root:FindById("splash")
+    if splash then
+        splash:SetStyle({ opacity = 1 })
+        local dirs = { { -38, -58 }, { 38, -58 }, { -58, -18 }, { 58, -18 }, { -28, 30 }, { 28, 30 } }
+        for i, dir in ipairs(dirs) do
+            local dot = splash:FindById("splash-dot-" .. i)
+            if dot then
+                dot:Animate({
+                    keyframes = {
+                        [0] = { translateX = 0, translateY = 0, opacity = 1, scale = 1 },
+                        [0.6] = { translateX = dir[1], translateY = dir[2], opacity = 0.9, scale = 1.3 },
+                        [1] = { translateX = dir[1] * 1.3, translateY = dir[2] * 1.3 + 30, opacity = 0, scale = 0.7 },
+                    },
+                    duration = 0.6, easing = "easeOut",
+                })
+            end
+        end
+    end
+end
+
 local function DoReel()
     if screen ~= "reeling" then return end
     session:Reel()
@@ -227,9 +291,11 @@ local function DoReel()
             end
             Vibrate("medium")
             SaveNow()
+            PlayCatchAnimation()
+        else
+            screen = "result"
+            rebuild = true
         end
-        screen = "result"
-        rebuild = true
     end
 end
 
@@ -749,6 +815,26 @@ local function CreateUI()
                 id = "fish-sprite", position = "absolute", left = "50%", top = "36%", width = 200, height = 130,
                 marginLeft = -100, backgroundImage = "image/" .. fishImage, backgroundFit = "contain",
                 opacity = 0, borderRadius = 12, backgroundColor = {255, 255, 255, 70 },
+            }
+            -- 水花（捕获时飞溅）
+            bgChildren[#bgChildren + 1] = UI.Panel {
+                id = "splash", position = "absolute", left = "50%", top = "42%", width = 0, height = 0,
+                opacity = 0, pointerEvents = "none",
+                children = {
+                    UI.Panel { id = "splash-dot-1", position = "absolute", left = -4, top = -4, width = 9, height = 9, borderRadius = 4.5, backgroundColor = {255, 255, 255, 255} },
+                    UI.Panel { id = "splash-dot-2", position = "absolute", left = -4, top = -4, width = 9, height = 9, borderRadius = 4.5, backgroundColor = {255, 255, 255, 255} },
+                    UI.Panel { id = "splash-dot-3", position = "absolute", left = -4, top = -4, width = 9, height = 9, borderRadius = 4.5, backgroundColor = {255, 255, 255, 255} },
+                    UI.Panel { id = "splash-dot-4", position = "absolute", left = -4, top = -4, width = 9, height = 9, borderRadius = 4.5, backgroundColor = {255, 255, 255, 255} },
+                    UI.Panel { id = "splash-dot-5", position = "absolute", left = -4, top = -4, width = 9, height = 9, borderRadius = 4.5, backgroundColor = {255, 255, 255, 255} },
+                    UI.Panel { id = "splash-dot-6", position = "absolute", left = -4, top = -4, width = 9, height = 9, borderRadius = 4.5, backgroundColor = {255, 255, 255, 255} },
+                },
+            }
+            -- 背包提示（鱼落入时弹出）
+            bgChildren[#bgChildren + 1] = UI.Panel {
+                id = "bag-pop", position = "absolute", left = "50%", top = "78%", width = 220, height = 60,
+                marginLeft = -110, opacity = 0, pointerEvents = "none",
+                justifyContent = "center", alignItems = "center",
+                children = { Label("收入背包！", 16, {255, 255, 255, 255}, { fontWeight = "bold", textShadow = { offsetX = 1, offsetY = 1, blur = 3, color = "#000000" } }) },
             }
         end
         bgChildren[#bgChildren + 1] = UI.SafeAreaView {
