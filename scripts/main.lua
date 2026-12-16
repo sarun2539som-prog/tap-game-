@@ -698,6 +698,7 @@ local function Fishing()
     end
     children[#children + 1] = Label("正在抛竿…", 12, C.ink, { id = "fishing-text", textAlign = "center" })
     children[#children + 1] = UI.Panel { width = "100%", marginTop = 6, children = { Button("收 线", "hook-button", DoHook) } }
+    children[#children + 1] = UI.Panel { width = "100%", children = { Button("返 回", "back-locations", GoLocations, true) } }
     children[#children + 1] = Label(location.name .. " · " .. weather.name, 10, C.sub, { textAlign = "center" })
     return UI.Panel { width = "100%", gap = 10, children = children }
 end
