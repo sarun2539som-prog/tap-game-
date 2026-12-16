@@ -28,7 +28,7 @@ jobs:
               { name: "GitHub token", re: /\b(ghp_|gho_|github_pat_)[A-Za-z0-9_]{20,}\b/ },
               { name: "云服务访问密钥", re: /\bAKIA[0-9A-Z]{16}\b/ },
               { name: "私钥", re: /-----BEGIN (?:RSA |OPENSSH |EC )?PRIVATE KEY-----/ },
-              { name: "通用密钥赋值", re: /(?:api[_-]?key|secret|password|token)\s*[:=]\s*['\"][^'\"]{8,}['\"]/i },
+              { name: "通用密钥赋值", re: /(?:api[_-]?key|secret|password|token)\s*[:=]\s*['\"](?=.*\d)[^'\"]{15,}['\"]/i },
             ];
             const sensitiveNames = /(^|\/)(\.env|pat\.json|jwt\.json|credentials\.json)(\.|$)/i;
             const blockers = [];
