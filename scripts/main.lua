@@ -144,6 +144,15 @@ local function Vibrate(kind)
     if player.vibration and sdk then sdk:VibrateShort(kind or "light") end
 end
 
+-- 音效播放（独立音频场景 + SoundSource）
+local sfxNode = nil
+local function PlaySfx(name, gain)
+    if not sfxNode then return end
+    local src = sfxNode:CreateComponent("SoundSource")
+    src.autoRemoveMode = REMOVE_COMPONENT
+    src:Play(cache:GetResource("Sound", "audio/sfx/" .. name .. ".wav"), 0, gain or 0.8)
+end
+
 local function GoHome() screen = "home"; rebuild = true end
 local function GoLocations() screen = "locations"; rebuild = true end
 local function GoShop() screen = "shop"; shopTab = "rod"; rebuild = true end
@@ -189,6 +198,7 @@ local function BeginFishing(locationId)
         bobberPhase = ""
         screen = "fishing"
         rebuild = true
+        PlaySfx("sfx_cast", 0.7)
     end
 end
 
@@ -199,6 +209,7 @@ local function DoHook()
         fishAnimated = false
         screen = "reeling"
         rebuild = true
+        PlaySfx("sfx_reel", 0.7)
     end
 end
 
@@ -290,6 +301,8 @@ local function DoReel()
                 toast = "图鉴集齐！+" .. total .. " 金币"
             end
             Vibrate("medium")
+            PlaySfx("sfx_catch", 0.8)
+            PlaySfx("sfx_splash", 0.7)
             SaveNow()
             PlayCatchAnimation()
         else
@@ -891,6 +904,8 @@ function Start()
         theme = "default-taptap", scale = UI.Scale.DEFAULT,
         fonts = {{ family = "sans", weights = { normal = "Fonts/MiSans-Regular.ttf", bold = "Fonts/MiSans-Bold.ttf" } }},
     })
+    local audioScene = Scene()
+    sfxNode = audioScene:CreateChild("SFX")
     SaveLoad.Load(player)
     lastWidth, lastHeight = UI.GetWidth(), UI.GetHeight()
     CreateUI()
@@ -919,9 +934,10 @@ function HandleUpdate(eventType, eventData)
         end
     end
 
-    -- 咬钩瞬间震动
+    -- 咬钩瞬间震动 + 音效
     if lastPhase == "waiting" and session.phase == "biting" then
         Vibrate("light")
+        PlaySfx("sfx_bite", 0.8)
     end
     lastPhase = session.phase
 
