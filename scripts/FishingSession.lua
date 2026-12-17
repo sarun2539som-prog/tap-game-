@@ -171,6 +171,9 @@ function Session:_pickFish()
         + (self.config.hook and self.config.hook.luck or 0)
         + (self.config.bait and self.config.bait.luck or 0)
         + (self.config.weather and self.config.weather.luckBonus or 0)
+    if self.config.secretMode then
+        luck = luck + GameData.secretLuck
+    end
     local entries = {}
     local total = 0
     local function add(fish, baseWeight)

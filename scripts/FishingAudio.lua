@@ -5,7 +5,7 @@ FishingAudio.__index = FishingAudio
 local levels = {
     shore = 0.067, reel = 0.101, click = 0.24,
     cast = 0.155, splash = 0.26, bite = 0.275, catch = 0.48,
-    tense = 0.30,
+    bigcatch = 0.5, tense = 0.30,
 }
 
 function FishingAudio.New(node)
@@ -72,8 +72,9 @@ function FishingAudio:Update(dt, screen, session)
     elseif phase == "biting" then
         event = "bite"
     elseif phase == "grip" then
-        -- 举鱼动画开始的这一帧只播一次出水声。
-        event = "catch"
+        -- 举鱼动画开始的这一帧只播一次出水声。大鱼用更华丽的音效。
+        local r = session.fish and session.fish.rarity or ""
+        event = (r == "legendary" or r == "mythic" or r == "secret") and "bigcatch" or "catch"
     elseif phase == "splashback" then
         event = "splash"
     end

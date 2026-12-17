@@ -9,7 +9,7 @@ local FIELDS = {
     "coins", "totalEarned",
     "ownedRods", "ownedLines", "ownedHooks", "ownedFloats",
     "equippedRod", "equippedLine", "equippedHook", "equippedFloat", "equippedBait",
-    "baitCount", "rodEnhance", "selectedLocation", "unlockedLocations",
+    "baitCount", "rodEnhance", "selectedLocation", "unlockedLocations", "locationMode",
     "caught", "maxWeight", "maxWeightEver", "caughtLegendary", "caughtMutation", "bestMutation",
     "inventory", "aquarium", "collectionRewards", "unlockedAchievements", "seenTutorial", "vibration", "volume", "muted",
 }
