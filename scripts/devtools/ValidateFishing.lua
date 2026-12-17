@@ -179,7 +179,65 @@ local function TestPlayerState()
     V.assert(#player:CheckCollectionRewards() == 0, "重复领奖被忽略")
 end
 
+-- 真实加载 WAV，用记录调用的声源核对时序，避免测试额外发声。
+local function TestAudio()
+    local node = {}
+    function node:CreateComponent()
+        return {
+            count = 0,
+            SetSoundType = function(self, kind) self.kind = kind end,
+            Play = function(self, sound, _, gain)
+                self.count = self.count + 1
+                self.gain, self.active = gain, true
+            end,
+            Stop = function(self) self.active = false end,
+        }
+    end
+    local mix = require("FishingAudio").New(node)
+    local channels = mix.channels
+    for _, name in ipairs({"shore", "cast", "splash", "bite", "reel", "catch"}) do
+        if not V.assert(channels[name] ~= nil, "加载钓鱼音效：" .. name) then return end
+    end
+    local shore, reel = channels.shore.source, channels.reel.source
+    local s = {phase = "idle"}
+    mix:Update(0.1, "home", s)
+    V.assert(shore.count == 0, "首页不播放环境音")
+    mix:Update(0.1, "fishing", s)
+    local first = shore.gain
+    mix:Update(2, "bait", s)
+    V.assert(shore.count == 1 and first > 0 and first < shore.gain and shore.gain < 0.1, "环境音渐入，换饵不断音")
+    for _, phase in ipairs({"casting","waiting","biting","waiting","biting","reeling"}) do
+        s.phase = phase
+        mix:Update(0.1, "fishing", s)
+    end
+    V.assert(channels.splash.source.count == 1 and channels.bite.source.count == 2, "错过咬钩不重复播放落水声")
+    V.assert(reel.count == 0, "提竿不抢先播放收线声")
+    s.holding = true
+    for i = 1, 180 do mix:Update(1/60, "fishing", s) end
+    V.assert(reel.count == 1 and reel.gain < 0.15, "持续收线只有一个轻声循环")
+    s.holding = false
+    mix:Update(0.02, "fishing", s)
+    s.holding = true
+    mix:Update(0.08, "fishing", s)
+    V.assert(reel.count == 1, "快速松按不叠音")
+    s.holding = false
+    mix:Update(0.1, "fishing", s)
+    V.assert(not reel.active and reel.gain == 0, "松开停止鱼线声")
+    for _, result in ipairs({"escaped","line_broke","caught"}) do
+        s.phase, s.holding = "reeling", true
+        mix:Update(0.1, "fishing", s)
+        s.phase, s.result = "result", result
+        mix:Update(0.1, "result", s)
+        mix:Update(0.1, "result", s)
+        V.assert(channels.catch.source.count == (result == "caught" and 1 or 0), "仅成功时响一次出水声：" .. result)
+    end
+    mix:Update(1, "inventory", s)
+    V.assert(not shore.active and not reel.active, "离开钓点淡出并停播")
+    mix:Stop()
+end
+
 V.atFrame(10, function()
+    TestAudio()
     TestGameData()
     TestSessionCatch()
     TestSessionEscape()

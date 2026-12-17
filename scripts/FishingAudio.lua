@@ -1,0 +1,70 @@
+-- 只在钓点播放水岸环境音。收线共用一个声源，避免连续点按时叠音。
+local FishingAudio = {}
+FishingAudio.__index = FishingAudio
+
+local levels = {
+    shore = 0.067, reel = 0.101,
+    cast = 0.155, splash = 0.26, bite = 0.275, catch = 0.48,
+}
+
+function FishingAudio.New(node)
+    local self = setmetatable({channels = {}}, FishingAudio)
+    for name, level in pairs(levels) do
+        local sound = cache:GetResource("Sound", "audio/sfx/sfx_" .. name .. ".wav")
+        if sound then
+            local source = node:CreateComponent("SoundSource")
+            if name == "shore" then source:SetSoundType(SOUND_AMBIENT) end
+            if name == "shore" or name == "reel" then sound.looped = true end
+            self.channels[name] = {source = source, sound = sound, level = level, volume = 0}
+        end
+    end
+    return self
+end
+
+local function fade(channel, target, dt, duration)
+    if not channel or dt <= 0 or channel.volume == target then return end
+    if channel.volume == 0 then channel.source:Play(channel.sound, 0, 0) end
+    local step = dt / duration
+    if target > channel.volume then
+        channel.volume = math.min(target, channel.volume + step)
+    else
+        channel.volume = math.max(target, channel.volume - step)
+    end
+    channel.source.gain = channel.volume * channel.level
+    if channel.volume == 0 then channel.source:Stop() end
+end
+
+function FishingAudio:Update(dt, screen, session)
+    local atWater = screen == "fishing" or screen == "bait" or screen == "result"
+    local phase = atWater and session.phase or nil
+    local pulling = phase == "reeling" and session.holding
+    local channels = self.channels
+    fade(channels.shore, atWater and 1 or 0, dt, atWater and 1.6 or 0.85)
+    fade(channels.reel, pulling and 1 or 0, dt, pulling and 0.075 or 0.055)
+
+    if phase == self.phase then return end
+    local event
+    if phase == "casting" then
+        event = "cast"
+    elseif phase == "waiting" and self.phase == "casting" then
+        event = "splash"
+    elseif phase == "biting" then
+        event = "bite"
+    elseif phase == "result" and session.result == "caught" then
+        -- 举鱼动画开始的这一帧只播一次出水声。
+        event = "catch"
+    end
+    self.phase = phase
+    local channel = channels[event]
+    if channel then channel.source:Play(channel.sound, 0, channel.level) end
+end
+
+function FishingAudio:Stop()
+    for _, channel in pairs(self.channels) do
+        channel.source:Stop()
+        channel.volume = 0
+    end
+    self.phase = nil
+end
+
+return FishingAudio

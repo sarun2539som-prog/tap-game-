@@ -2,6 +2,7 @@
 -- PlayerState 承载进度，SaveLoad/Weather 提供存档、天气。
 local UI = require("urhox-libs/UI")
 local AnglerView = require("AnglerView")
+local FishingAudio = require("FishingAudio")
 local GameData = require("GameData")
 local PlayerState = require("PlayerState")
 local FishingSession = require("FishingSession")
@@ -129,16 +130,7 @@ local function Vibrate(kind)
     if player.vibration and sdk then sdk:VibrateShort(kind or "light") end
 end
 
--- 音效播放（独立音频场景 + SoundSource）
-local audioScene, sfxNode
-local function PlaySfx(name, gain)
-    if not sfxNode then return end
-    local sound = cache:GetResource("Sound", "audio/sfx/" .. name .. ".wav")
-    if not sound then return end
-    local src = sfxNode:CreateComponent("SoundSource")
-    src.autoRemoveMode = REMOVE_COMPONENT
-    src:Play(sound, 0, gain or 0.8)
-end
+local audioScene, fishingAudio
 
 local function GoHome() screen = "home"; rebuild = true end
 local function GoLocations() screen = "locations"; rebuild = true end
@@ -183,14 +175,12 @@ local function Cast()
     player:ConsumeBait(cfg.bait.id)
     player.seenTutorial = true
     SaveNow()
-    PlaySfx("sfx_cast", 0.7)
     rebuild = true
 end
 
 local function Hook()
     if session:Hook() then
         pointer = nil
-        PlaySfx("sfx_reel", 0.7)
         rebuild = true
     end
 end
@@ -204,7 +194,6 @@ local function Down(e, node)
         node = node }
     if session.phase == "reeling" then
         session:Pull(true)
-        PlaySfx("sfx_reel", 0.45)
     end
 end
 
@@ -265,8 +254,6 @@ local function FinishFishing()
         toast = "图鉴集齐！+" .. total .. " 金币"
     end
     Vibrate("medium")
-    PlaySfx("sfx_catch", 0.8)
-    PlaySfx("sfx_splash", 0.7)
     SaveNow()
 end
 
@@ -859,7 +846,7 @@ function Start()
         fonts = {{ family = "sans", weights = { normal = "Fonts/MiSans-Regular.ttf", bold = cache:Exists("Fonts/MiSans-Bold.ttf") and "Fonts/MiSans-Bold.ttf" or "Fonts/MiSans-Regular.ttf" } }},
     })
     audioScene = Scene()
-    sfxNode = audioScene:CreateChild("SFX")
+    fishingAudio = FishingAudio.New(audioScene:CreateChild("SFX"))
     SaveLoad.Load(player)
     lastWidth, lastHeight = UI.GetWidth(), UI.GetHeight()
     CreateUI()
@@ -886,13 +873,12 @@ function HandleUpdate(eventType, eventData)
     if screen == "fishing" then
         local phase = session.phase
         session:Tick(dt)
-        if phase == "casting" and session.phase == "waiting" then PlaySfx("sfx_splash",.48) end
         if phase == "waiting" and session.phase == "biting" then
             Vibrate("light")
-            PlaySfx("sfx_bite",.8)
         end
         if session.phase == "result" then FinishFishing() end
     end
+    fishingAudio:Update(dt, screen, session)
     if not rebuild and (screen == "fishing" or screen == "result") then
         local view = root:FindById("angler-view")
         view.clock = (view.clock + dt) % 3600
@@ -927,6 +913,8 @@ end
 
 function Stop()
     UnsubscribeFromAllEvents()
+    fishingAudio:Stop()
+    fishingAudio, audioScene = nil, nil
     UI.Shutdown()
     root = nil
     print("[Fishing] 已释放界面")
