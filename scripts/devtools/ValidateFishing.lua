@@ -372,6 +372,8 @@ local function TestAudio()
     V.assert(reel.count == 0, "提竿不抢先播放收线声")
     s.fish = GameData.fishById.golden_koi
     s.holding, s.tension = true, .1
+    mix:Update(.04, "fishing", s)
+    V.assert(reel.gain > channels.reel.level*.5 and reel.gain < channels.reel.level, "短按收线也有渐入反馈")
     for i = 1, 180 do mix:Update(1/60, "fishing", s) end
     V.assert(reel.count == 1 and reel.gain > 0 and reel.gain <= .03, "持续收线只有一个轻声循环")
     local low = reel.gain

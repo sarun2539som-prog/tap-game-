@@ -64,8 +64,9 @@ function FishingAudio:Update(dt, screen, session)
     local celebration = phase == "result" and highlight and session.result == "caught"
     local duck = celebration and (session.resultTime or 0) < .42
     fade(channels.shore, duck and .35 or atWater and 1 or 0, dt, duck and .11 or atWater and 1.6 or .85)
-    -- 只保留轻微的过线声。大鱼和高拉力沿用同一音量。
-    fade(channels.reel, pulling and 1 or 0, dt, pulling and .14 or .085)
+    -- 实录收线声截取、均衡与交叉淡化：j1987「reel.wav」(CC0)
+    -- https://freesound.org/people/j1987/sounds/95564/
+    fade(channels.reel, pulling and 1 or 0, dt, pulling and .07 or .085)
     -- 大鱼遛鱼时紧张 BGM 渐入
     local r = phase == "reeling" and session.fish and session.fish.rarity or ""
     local tense = r == "legendary" or r == "mythic" or r == "secret"
