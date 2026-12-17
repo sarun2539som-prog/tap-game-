@@ -429,7 +429,7 @@ local function leapingFish(vg, b, s, h, age, theme, poster)
         burst(b, theme, x, y, .78, 170)
         scale, tilt = 1.92, -.19
     end
-    local model = Portraits.Project(s.fish.id,s.mutation,7*sin(elapsed*11))
+    local model = Portraits.Project(s.lesson and "lake_red" or s.fish.id,s.mutation,7*sin(elapsed*11))
     nvgSave(vg)
     nvgTranslate(vg,x,y)
     nvgRotate(vg,tilt)
@@ -503,7 +503,7 @@ function View:Render(vg)
     local h=math.max(680,400*l.h/l.w)
     local t = poster and .7 or self.clock
     local theme = s.grip and s.grip.highlight
-    local outing = theme and s.phase == "grip" and s.grip.age < theme.duration
+    local outing = s.phase == "grip" and s.grip.age < s.grip.liftDuration
     local impact = theme and s.result == "caught" and math.min(1, s.resultTime/.5)
     if impact and s.resultTime < .15 then t = 0 end
     nvgSave(vg)
@@ -541,12 +541,12 @@ function View:Render(vg)
     if outing or poster then
         local age = poster and CatchHighlight.freezeAt or s.grip.age
         local showcase = poster or s.fish.rarity == "mythic"
-        if showcase then shade(vg, theme.shadow, poster and 162 or 105*math.min(1,age/.18)) end
+        if theme and showcase then shade(vg, theme.shadow, poster and 162 or 105*math.min(1,age/.18)) end
         if outing and showcase and age > CatchHighlight.breakAt then
             local shake = math.max(0,1-(age-CatchHighlight.breakAt)/.16)
             nvgTranslate(vg, shake*4*sin(age*88), shake*3*cos(age*79))
         end
-        leapingFish(vg,b,s,h,age,theme,poster)
+        leapingFish(vg,b,s,h,age,theme or CatchHighlight.water,poster)
     elseif s.phase=="grip" or s.phase=="jump" or s.result=="caught" then
         if impact and impact < 1 then
             burst(b, theme, 200, h*.385, impact, 215*(1-impact))

@@ -279,11 +279,11 @@ local function FinishFishing()
     local fish = session.fish
     local previousWeight = player:GetMaxWeight(fish.id)
     newWeightRecord = previousWeight > 0 and session.weight > previousWeight
-    if CatchHighlight[fish.rarity] and GameData.fishById[fish.id] and not player:HasCaught(fish.id) then
+    if CatchHighlight[fish.rarity] and GameData.fishById[fish.id] and not player.catchPosters[fish.id] then
         catchPoster = {
             fishId = fish.id, mutation = session.mutation, locationId = session.config.location.id,
             weight = session.weight, value = session.caughtValue, hour = session.config.hour,
-            poseAim = session.aim, weatherId = session.config.weather.id,
+            poseAim = session.aim, weatherId = session.config.weather.id, wasKnown = player:HasCaught(fish.id),
         }
         player.catchPosters[fish.id] = catchPoster
     end
@@ -596,7 +596,7 @@ local function Collection()
                         cardChildren[#cardChildren + 1] = Label(mutName, 9, MUTATION_COLOR[mutation], { textAlign = "center", whiteSpace = "nowrap" })
                     end
                     if player.catchPosters[fish.id] then
-                        cardChildren[#cardChildren + 1] = Button("首钓海报", "poster-" .. fish.id, function()
+                        cardChildren[#cardChildren + 1] = Button("渔获海报", "poster-" .. fish.id, function()
                             catchPoster, screen, rebuild = player.catchPosters[fish.id], "catch-poster", true
                         end, true)
                     end
@@ -957,7 +957,7 @@ local function CatchPosterRoot(live)
                 UI.Panel {width="100%",maxWidth=460,backgroundColor=dark,borderRadius=12,paddingHorizontal=13,paddingVertical=7,children={
                     Row({
                         Label(GameData.rarityLabel[fish.rarity],27,theme.accent,{width=104,fontWeight="bold"}),
-                        Label("首次捕获",12,ivory,{width=78,textAlign="right"}),
+                        Label(entry.wasKnown and "首次留影" or "首次捕获",12,ivory,{width=78,textAlign="right"}),
                     }, 10, {width="100%",justifyContent="space-between"}),
                 }},
                 UI.Panel {width="100%",maxWidth=460,padding=13,gap=7,backgroundColor=dark,borderRadius=16,
@@ -975,7 +975,7 @@ local function CatchPosterRoot(live)
                         }},
                     },8,{width="100%"}),
                     actions,
-                    live and Label("首钓海报已收录至图鉴",11,ivory) or nil,
+                    live and Label("海报已收录至图鉴",11,ivory) or nil,
                 }},
             }},
     }}
@@ -988,7 +988,7 @@ local function FishingRoot()
         children[3] = FishingOverlay()
     elseif screen == "grip" then
         local g = session.grip
-        if not g.highlight or g.age >= g.highlight.duration then children[2] = GripOverlay() end
+        if g.age >= g.liftDuration then children[2] = GripOverlay() end
     else
         local fish = session.fish
         local caught = session.result == "caught"
@@ -1123,9 +1123,9 @@ function HandleUpdate(eventType, eventData)
     if screen == "fishing" or screen == "grip" then
         local phase = session.phase
         local g = session.grip
-        local showingLift = phase == "grip" and g.highlight and g.age < g.highlight.duration
+        local showingLift = phase == "grip" and g.age < g.liftDuration
         session:Tick(dt)
-        if showingLift and g.age >= g.highlight.duration then rebuild = true end
+        if showingLift and g.age >= g.liftDuration then rebuild = true end
         if phase == "waiting" and session.phase == "biting" then
             if FishTier(session.fish) >= 3 then VibrateBig() else Vibrate("light") end
         end

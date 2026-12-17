@@ -242,7 +242,7 @@ function Session:_surface()
     local highlight = CatchHighlight[self.fish.rarity]
     self.phase = PHASE.grip
     self.grip = {
-        highlight = highlight,
+        highlight = highlight, liftDuration = highlight and highlight.duration or .55,
         hits = 0, misses = 0, maxMisses = 3,
         required = self.caughtValue >= 600 and 4 or self.caughtValue >= 80 and 3 or 2,
         width = 0.36 - 0.20 * rank, speed = 0.55 + 0.47 * rank,

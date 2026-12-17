@@ -55,7 +55,7 @@ function FishingAudio:Update(dt, screen, session)
     local atWater = screen == "fishing" or screen == "grip" or screen == "bait" or screen == "result"
     local phase = atWater and session.phase or nil
     local highlight = (phase == "grip" or phase == "result") and session.grip and session.grip.highlight
-    if phase == "grip" and highlight then
+    if phase == "grip" and session.grip and session.grip.liftDuration then
         phase = session.grip.age < CatchHighlight.breakAt and "lifting" or "breakwater"
     end
     if phase == "jump" and session.grip.flight >= 0.7 then phase = "splashback" end
@@ -73,7 +73,7 @@ function FishingAudio:Update(dt, screen, session)
     if phase == self.phase then return end
     local event
     if phase == "breakwater" then
-        event = "splash"
+        event = highlight and "splash" or session.fish.rarity == "secret" and "bigcatch" or "catch"
     elseif celebration then
         event = session.fish.rarity == "mythic" and "bigcatch" or "reward"
         local ch = channels[event] or channels.bigcatch

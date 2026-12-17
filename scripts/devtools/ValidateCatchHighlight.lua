@@ -113,5 +113,10 @@ V.atFrame(187,endLift)
 V.atFrame(193,secure)
 V.atFrame(205,function()
     V.assert(find("catch-poster") ~= nil, "首次稳住传说鱼也获得海报")
+    local ordinary = require("FishingSession").New(game.config)
+    ordinary.fish = GameData.fishById.crucian
+    ordinary:_surface()
+    V.assert(ordinary.grip.liftDuration == .55 and not ordinary.grip.highlight,
+        "普通鱼会短暂提竿出水，不使用稀有鱼配色")
     V.finish()
 end)

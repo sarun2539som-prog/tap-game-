@@ -8,6 +8,7 @@ local CatchHighlight = {
         duration = 1.2, accent = {255, 101, 118, 255}, light = 0xFF3457,
         shadow = 0x350B1D, burst = 0xFFBDC5, caption = "神话入手",
     },
+    water = {light = 0xC3F1F5, burst = 0xEDFFFF},
     breakAt = .24,
     freezeAt = .58,
 }
