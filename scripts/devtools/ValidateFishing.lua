@@ -233,9 +233,10 @@ local function TestAllFish()
         s:Tick(s.waitTimer)
         s.fish = fish
         s:Hook()
-        -- 固定时间步跟鱼，拉力靠近危险区时松手，降下来后继续。
-        for _=1,450 do
-            local hold = s.tension < .22 or (s.holding and s.tension < .62)
+        -- 固定时间步跟鱼，拉力靠近危险区时松手；鱼冲刺/预警时也松手，避免断线。
+        for _=1,900 do
+            local sprinting = s.surge > 0 or s.warning > 0
+            local hold = (not sprinting) and (s.tension < .22 or (s.holding and s.tension < .62))
             s:Pull(hold,s.fishX)
             s:Tick(1/30)
             if s.phase~="reeling" then break end
