@@ -49,6 +49,7 @@ function Session:Reset()
     self.fishX, self.rodX, self.turn = 0, 0, 0
     self.holding, self.straining = false, false
     self.elapsed, self.slack, self.surge = 0, 0, 0
+    self.warning, self.tired = 0, 0
     self.stamina, self.tension = 0, 0
     self.result, self.grip = nil, nil
 end
@@ -143,6 +144,7 @@ function Session:Hook()
     self.phase, self.stamina, self.tension = PHASE.reeling, self.fish.stamina, 0.34
     self.struggleTimer = self.duel and 2.1 or self.fish.struggle
     self.burstCount = 0
+    self.warning, self.tired = 0, 0
     self.direction = self:_rand(0, 1) < 0.5 and -1 or 1
     return true
 end
@@ -167,31 +169,52 @@ function Session:_tickReeling(dt)
     local fish = self.fish
     self.elapsed = self.elapsed + dt
     if self.holding then self.turn = self.turn + dt * 9 end
-    self.struggleTimer = self.struggleTimer - dt
     if self.duel then
-        -- 三次预警后冲刺，越到后面节奏越紧。最后一次后留出稳定收线的时间。
+        -- 黄金锦鲤：三次预警后冲刺，越到后面节奏越紧（保留原机制）。
+        self.struggleTimer = self.struggleTimer - dt
         if self.struggleTimer <= 0 and self.burstCount < 3 then
             self.burstCount = self.burstCount + 1
             self.struggleTimer = 2.55 - .25*self.burstCount
             self.direction = -self.direction
             self.surge = .5
         end
-    elseif self.struggleTimer <= 0 then
-        self.struggleTimer = fish.struggle
-        self.direction = -self.direction
-        self.surge = math.min(0.55, fish.struggle * 0.55)
+        self.surge = math.max(0, self.surge - dt)
+    else
+        -- 普通鱼：平静 -> 预警 -> 冲刺 -> 疲软，制造「冲→歇」的拉扯节奏。
+        if self.warning > 0 then
+            self.warning = self.warning - dt
+            if self.warning <= 0 then
+                self.direction = -self.direction
+                self.surge = .55
+            end
+        elseif self.surge > 0 then
+            self.surge = self.surge - dt
+            if self.surge <= 0 then self.tired = 1.2 end
+        elseif self.tired > 0 then
+            self.tired = self.tired - dt
+        else
+            self.struggleTimer = self.struggleTimer - dt
+            if self.struggleTimer <= 0 then
+                self.struggleTimer = fish.struggle
+                self.warning = .4
+            end
+        end
     end
-    self.surge = math.max(0, self.surge - dt)
     local sprint = self.surge > 0
+    local warning = self.warning > 0
+    local tired = self.tired > 0
     local speed = fish.speed * (1 - (self.config.rod and self.config.rod.speedReduce or 0))
     if self.lesson then speed = speed*.5 end
     if self.duel then speed = speed*(.63+.08*self.burstCount) end
+    if warning then speed = speed*1.5 end
+    if tired then speed = speed*.55 end
     self.fishX = clamp(self.fishX + dt * self.direction * speed * (sprint and 2.4 or 1.35), -1, 1)
     if math.abs(self.fishX) >= 1 then self.direction = -self.direction end
     local errorX = math.abs(self.fishX - self.rodX)
     local aligned = errorX <= self:TrackingRange()
+    -- 冲刺时收线，张力急剧上涨，1 秒内逼近断线；预警期也有轻微上扬。
     local load = (0.16 + speed * 0.12 + math.min(errorX, 1) * 0.15
-        + (sprint and 0.36 or 0)) * BASE_TENSION / self:_tensionMax()
+        + (sprint and 0.85 or 0) + (warning and 0.12 or 0)) * BASE_TENSION / self:_tensionMax()
     if self.lesson then load = load*.50 end
     if self.duel and sprint then load = load + .66 end
     self.tension = math.max(0, self.tension + dt * (self.holding and load or -0.57))
@@ -202,7 +225,8 @@ function Session:_tickReeling(dt)
     elseif self.slack > (self.duel and 1.35 or 2.0) then
         self:_finish("escaped")
     elseif self.holding and not self.straining and self.tension >= 0.06 then
-        local drain = aligned and 2.35 or .85
+        -- 降低体力消耗，拉长遛鱼时间；对齐才高效，错位收线几乎不耗体力。
+        local drain = aligned and 1.15 or 0.35
         if self.duel then
             drain = aligned and not sprint and 1.65 or 0
         elseif self.lesson then
