@@ -2,6 +2,7 @@
 local Portraits = {}
 local shapes = {
     crucian={"round",0x759E91,0xD9A653,"scale"},
+    lake_red={"carp",0xE44A2B,0xFF8F40,"scale"},
     carp={"carp",0xC09138,0xE87032,"scale"},
     grasscarp={"long",0x61936B,0xD9AC51,"scale"},
     bream={"round",0x7596B5,0x456A8A,"stripe"},

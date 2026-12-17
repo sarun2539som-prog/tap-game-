@@ -143,6 +143,75 @@ local function TestSessionEscape()
     V.assert(loose.result=="escaped","持续放线脱钩")
 end
 
+local function TestLake()
+    local function start(lesson,offset,power,location)
+        local cfg = BuildConfig(function() return .52 end)
+        cfg.lesson, cfg.trail = lesson, true
+        cfg.location = GameData.locationById[location or "lake"]
+        local s = FishingSession.New(cfg)
+        s:Charge()
+        s:Tick(1.15*(power or .68))
+        s:Aim(s:KoiTarget() + (offset or 0))
+        s:Cast()
+        s:Tick(1)
+        s:Tick(s.waitTimer)
+        return s
+    end
+    local first = start(true)
+    V.assert(not first.duel and first.fish.id=="carp" and first.biteTimer==3 and first.waitDuration<=2,"首次抛竿辅助")
+    first:Tick(3)
+    V.assert(first.phase=="waiting" and first.missedBite,"首钓错过可以重试")
+    first:Tick(first.waitTimer)
+    first:Hook()
+    first:_surface()
+    V.assert(first.grip.required==1 and first.grip.width==.5,"新手只需稳住一次")
+    first:Tick(1)
+    first:Grip()
+    V.assert(first.grip.pause>1,"新手失误留出提示时间")
+    SecureFish(first)
+    V.assert(first.result=="caught","首钓失误后可成功")
+    V.assert(not start(false,.22).duel and not start(false,0,.9).duel,"偏离方向或力度只走普通鱼池")
+    V.assert(not start(false,0,.68,"river").duel,"其他地图不触发金影")
+    local cancel=FishingSession.New({location=GameData.locationById.lake,trail=true})
+    cancel:Charge()
+    cancel:Tick(.76)
+    cancel:Aim(cancel:KoiTarget())
+    cancel:CancelInput()
+    V.assert(cancel.phase=="idle" and not cancel.duel and not cancel:OnKoi(),"取消蓄力不触发挑战")
+    local late=start(false)
+    late:Tick(late.biteTimer)
+    V.assert(late.result=="late","金影错过提竿")
+    local reckless=start(false)
+    reckless:Hook()
+    reckless:Pull(true)
+    reckless:Tick(5)
+    V.assert(reckless.result=="line_broke","全程硬拉会断线")
+    local duel=start(false)
+    V.assert(duel.duel and duel.fish.id=="golden_koi" and duel.biteTimer<1.65,"金圈准确锁定黄金锦鲤")
+    duel:Hook()
+    local warned={}
+    for i=1,900 do
+        if duel.phase~="reeling" then break end
+        if duel:SurgeSoon() then warned[duel.burstCount+1]=true end
+        duel:Pull(duel.surge<=0 and not duel:SurgeSoon() and duel.tension<.58,duel.fishX)
+        duel:Tick(1/30)
+    end
+    V.assert(duel.phase=="grip" and #warned==3 and duel.burstCount==3,"竹竿可通过三轮冲刺")
+    V.assert(duel.grip and duel.grip.required==5 and duel.grip.maxMisses==2,"五次命中两次失误")
+    SecureFish(duel)
+    V.assert(duel.result=="caught" and duel.grip.hits==5,"第一次挑战即可成功")
+    local miss=start(false)
+    miss:Hook()
+    miss:_surface()
+    for i=1,300 do miss:Tick(1/30) end
+    V.assert(miss.result=="slipped" and miss.grip.misses==2,"错过两次跳回湖中")
+    local p=PlayerState.New()
+    for _,id in ipairs({"carp","crucian","grasscarp"}) do p:RecordCaught(id) end
+    p:RecordWeight("grasscarp",5)
+    V.assert(#p:CheckLakeGoals()==2 and #p:CheckLakeGoals()==0 and p:BaitAmount("bread")==2,"两个奖励不重复")
+    V.assert(p:EnhanceCost("bamboo")==0 and p:EnhanceRod("bamboo") and p.rodCredit==0 and p.coins==60,"强化券抵扣一次")
+end
+
 local function TestHandSupport(fish)
     local portraits = require("FishPortraits")
     local ok = true
@@ -243,6 +312,15 @@ local function TestPlayerState()
 end
 
 local function TestSecretMode()
+    local p=PlayerState.New()
+    local fee=GameData.locationById.lake.secretCost
+    p.coins=fee-1
+    V.assert(not p:ToggleSecretMode("lake") and not p:IsSecretMode("lake") and p.coins==fee-1,
+        "差一金币不可开启绝密模式，不改变余额")
+    p.coins=fee
+    V.assert(p:ToggleSecretMode("lake") and p.coins==fee,"余额刚好可开启，切换不扣费")
+    V.assert(p:Spend(fee) and p.coins==0 and not p:Spend(fee),"扣一次后余额不足不能再扣")
+    V.assert(p:ToggleSecretMode("lake") and not p:IsSecretMode("lake"),"零金币仍可关闭绝密模式")
     local cfg = BuildConfig(function() return 0.5 end)
     cfg.secretMode = true
     local fs = FishingSession.New(cfg):_pickFish()
@@ -265,14 +343,16 @@ local function TestAudio()
     end
     local mix = require("FishingAudio").New(node)
     local channels = mix.channels
-    for _, name in ipairs({"shore", "cast", "splash", "bite", "reel", "catch", "click"}) do
+    for _, name in ipairs({"shore", "cast", "splash", "bite", "reel", "catch", "click", "dawn", "reward", "bigcatch"}) do
         if not V.assert(channels[name] ~= nil, "加载钓鱼音效：" .. name) then return end
     end
     local shore, reel = channels.shore.source, channels.reel.source
-    local s = {phase = "idle"}
+    local s = {phase = "idle", lesson = true}
     mix:Update(0.1, "home", s)
     V.assert(shore.count == 0, "首页不播放环境音")
     mix:Update(0.1, "fishing", s)
+    V.assert(channels.dawn.source.count==1, "首钓晨鸟声只响一次")
+    s.lesson = false
     local first = shore.gain
     mix:Update(2, "bait", s)
     V.assert(shore.count == 1 and first > 0 and first < shore.gain and shore.gain < 0.1, "环境音渐入，换饵不断音")
@@ -290,9 +370,23 @@ local function TestAudio()
     end
     V.assert(channels.splash.source.count == 1 and channels.bite.source.count == 2, "错过咬钩不重复播放落水声")
     V.assert(reel.count == 0, "提竿不抢先播放收线声")
-    s.holding = true
+    s.fish = GameData.fishById.golden_koi
+    s.holding, s.tension = true, .1
+    mix:Update(.04, "fishing", s)
+    V.assert(reel.gain > channels.reel.level*.5 and reel.gain < channels.reel.level, "短按收线也有渐入反馈")
     for i = 1, 180 do mix:Update(1/60, "fishing", s) end
-    V.assert(reel.count == 1 and reel.gain < 0.15, "持续收线只有一个轻声循环")
+    V.assert(reel.count == 1 and reel.gain > 0 and reel.gain <= .03, "持续收线只有一个轻声循环")
+    local low = reel.gain
+    s.tension = .9
+    mix:Update(.1,"fishing",s)
+    V.assert(not channels.tense and reel.count==1 and reel.gain==low,
+        "大鱼高拉力不叠音、不放大收线声")
+    mix:SetVolume(50,false)
+    V.assert(math.abs(reel.gain-low*.5)<.0001,"收线声跟随总音量")
+    mix:SetVolume(70,true)
+    V.assert(reel.gain==0,"收线时静音生效")
+    mix:SetVolume(100,false)
+    s.fish=nil
     s.holding = false
     mix:Update(0.02, "fishing", s)
     s.holding = true
@@ -332,6 +426,16 @@ for _,list in ipairs({GameData.fish, GameData.eventFish}) do
     end
 end
 
+V.atFrame(3,function()
+    if Find("angler-view") then
+        V.assert(Find("angler-view").session.lesson,"新存档直接进入首钓")
+        Click("back-locations")
+    end
+end)
+V.atFrame(6,function()
+    if Find("back-home") then Click("back-home") end
+end)
+V.atFrame(8, TestLake)
 V.atFrame(10, function()
     TestAudio()
     TestGameData()
@@ -428,8 +532,13 @@ V.atFrame(650,function()
     V.assert(hooked,"上滑手势进入遛鱼")
     V.assert((entered or Find("again-button")) and secured and game.result=="caught",
         "交互链路成功钓到鱼，实际结果：" .. tostring(game.result))
-    V.assert(Find("angler-view")~=nil and Find("inventory-button")~=nil,"举鱼展示和背包入口")
+    V.assert(Find("angler-view")~=nil and (Find("first-map") or Find("inventory-button"))~=nil,"举鱼展示和奖励入口")
+    if Find("first-map") then
+        local saved = PlayerState.New()
+        V.assert(require("SaveLoad").Load(saved) and saved.coins==110 and saved:HasCaught("carp"),"首钓入包并获得 50 金币")
+        Click("back-locations")
+    end
 end)
-V.atFrame(658,function() Click("inventory-button") end)
+V.atFrame(658,function() Click(Find("go-inventory") and "go-inventory" or "inventory-button") end)
 V.atFrame(673,function() V.assert(Find("back-home")~=nil,"进入背包界面") end)
 V.atFrame(688,function() V.finish() end)
