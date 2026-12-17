@@ -25,5 +25,6 @@ local Theme = {
     navy = {9, 38, 53, 232},
     danger = {255, 99, 73, 255},
     safe = {103, 229, 187, 255},
+    amber = {255, 192, 74, 255},
 }
 return Theme

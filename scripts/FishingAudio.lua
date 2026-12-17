@@ -7,6 +7,7 @@ local levels = {
     shore = 0.067, reel = .026, click = 0.24,
     cast = 0.155, splash = 0.26, bite = 0.275, catch = 0.48,
     bigcatch = .5, dawn = .095, reward = .15,
+    tense = 0.30, linebroke = 0.55,
 }
 
 function FishingAudio.New(node)
@@ -85,6 +86,8 @@ function FishingAudio:Update(dt, screen, session)
         self.playedDawn, event = true, "dawn"
     elseif phase == "result" and session.lesson and session.result == "caught" then
         event = "reward"
+    elseif phase == "result" and session.result == "line_broke" then
+        event = "linebroke"
     elseif phase == "casting" then
         event = "cast"
     elseif phase == "waiting" and self.phase == "casting" then

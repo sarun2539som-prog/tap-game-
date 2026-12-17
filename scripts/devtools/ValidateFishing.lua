@@ -380,8 +380,8 @@ local function TestAudio()
     local low = reel.gain
     s.tension = .9
     mix:Update(.1,"fishing",s)
-    V.assert(not channels.tense and reel.count==1 and reel.gain==low,
-        "大鱼高拉力不叠音、不放大收线声")
+    V.assert(channels.tense and channels.tense.source.count >= 1 and reel.count==1 and reel.gain==low,
+        "大鱼高拉力紧张BGM渐入，收线声不叠音不放大")
     mix:SetVolume(50,false)
     V.assert(math.abs(reel.gain-low*.5)<.0001,"收线声跟随总音量")
     mix:SetVolume(70,true)
