@@ -373,12 +373,14 @@ local function TestAudio()
     s.fish = GameData.fishById.golden_koi
     s.holding, s.tension = true, .1
     for i = 1, 180 do mix:Update(1/60, "fishing", s) end
-    V.assert(reel.count == 1 and reel.gain < 0.15, "持续收线只有一个轻声循环")
+    V.assert(reel.count == 1 and reel.gain > 0 and reel.gain <= .03, "持续收线只有一个轻声循环")
     local low = reel.gain
     s.tension = .9
     mix:Update(.1,"fishing",s)
-    V.assert(not channels.tense and reel.count==1 and reel.gain>low and reel.gain<.1,
-        "大鱼高拉力只增强同一条卷线轮声")
+    V.assert(not channels.tense and reel.count==1 and reel.gain==low,
+        "大鱼高拉力不叠音、不放大收线声")
+    mix:SetVolume(50,false)
+    V.assert(math.abs(reel.gain-low*.5)<.0001,"收线声跟随总音量")
     mix:SetVolume(70,true)
     V.assert(reel.gain==0,"收线时静音生效")
     mix:SetVolume(100,false)
