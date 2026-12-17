@@ -539,7 +539,7 @@ local function Collection()
                     local mutation = player:GetBestMutation(fish.id)
                     local mutName = (mutation ~= "normal" and GameData.mutationById[mutation]) and GameData.mutationById[mutation].name or nil
                     cardChildren = {
-                        FishThumb { fishId = fish.id, mutation = mutation, width = "100%", height = 64, flexShrink = 0 },
+                        FishThumb { fishId = fish.id, mutation = mutation, width = "100%", height = 88, flexShrink = 0 },
                         Label(fish.name, 12, C.ink, { fontWeight = "bold", textAlign = "center", whiteSpace = "nowrap" }),
                         Label(GameData.rarityLabel[fish.rarity], 9.5, RARITY_COLOR[fish.rarity], { textAlign = "center", whiteSpace = "nowrap" }),
                         Label("最大 " .. maxW .. " 斤 · " .. fish.value .. " 金币", 9, C.sub, { textAlign = "center", whiteSpace = "nowrap" }),
@@ -554,7 +554,7 @@ local function Collection()
                     end
                 else
                     cardChildren = {
-                        FishThumb { fishId = fish.id, locked = true, width = "100%", height = 64, flexShrink = 0 },
+                        FishThumb { fishId = fish.id, locked = true, rarity = fish.rarity, width = "100%", height = 88, flexShrink = 0 },
                         Label("未发现", 12, C.sub, { fontWeight = "bold", textAlign = "center", whiteSpace = "nowrap" }),
                         Label(GameData.rarityLabel[fish.rarity], 9.5, RARITY_COLOR[fish.rarity], { textAlign = "center", whiteSpace = "nowrap" }),
                     }
@@ -1113,7 +1113,7 @@ local function CreateUI()
                 id = "page-scroll", width = "100%", flexGrow = 1, flexShrink = 1, flexBasis = 0,
                 scrollY = true, scrollX = false, showScrollbar = true, bounces = false,
                 children = { UI.Panel {
-                    width = "100%", minHeight = minPageHeight, alignItems = "center", justifyContent = "center",
+                    width = "100%", minHeight = minPageHeight, alignItems = "center",
                     paddingVertical = narrow and 12 or 24,
                     children = { UI.Panel {
                         id = "paper-card", width = "100%", maxWidth = 400,
