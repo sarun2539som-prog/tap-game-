@@ -1310,7 +1310,7 @@ function HandleUpdate(eventType, eventData)
             root:FindById("wallet"):SetText((player.coins-firstReward+gain).." 金币")
             root:FindById("first-weight"):SetText(string.format("%.2f 斤  ·  %s",session.weight*math.min(1,t/.6),t>.6 and "新图鉴已收录" or "称重中"))
             if t>.75 then root:FindById("first-reward"):SetText("初出茅庐  + "..firstReward.." 金币") end
-        elseif screen == "grip" then
+        elseif screen == "grip" and root:FindById("grip-hint") then
             local hint, action, tint = GripPrompt()
             if hint ~= lastHint then
                 root:FindById("grip-hint"):SetText(hint)
