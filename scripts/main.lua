@@ -22,6 +22,7 @@ local MUTATION_COLOR = Theme.MUTATION_COLOR
 local INVENTORY_CAPACITY = Theme.INVENTORY_CAPACITY
 local ivory, gold, navy = Theme.ivory, Theme.gold, Theme.navy
 local danger, safe = Theme.danger, Theme.safe
+local amber = Theme.amber
 
 -- UI 组件（来自 Widgets）
 local Label = Widgets.Label
@@ -44,6 +45,7 @@ local toast = nil
 local rebuild = false
 local lastWidth, lastHeight = 0, 0
 local lastHint, lastAction
+local lastWarning = false
 local lastGoals, firstReward = {}, 0
 local function NewAngler() return player:CaughtCount()==0 and not player:HasAchievement("first_catch") end
 
@@ -1171,6 +1173,7 @@ function HandleUpdate(eventType, eventData)
         if phase == "reeling" and session.phase == "grip" then
             pointer, screen, rebuild = nil, "grip", true
         elseif session.phase == "result" then
+            if session.result == "line_broke" then VibrateBig() end
             FinishFishing()
         end
     end
@@ -1222,8 +1225,11 @@ function HandleUpdate(eventType, eventData)
                 lastAction = action
             end
             if session.phase == "reeling" then
+                if session.warning > 0 and not lastWarning then Vibrate("light") end
+                lastWarning = session.warning > 0
                 UpdateMeter("fish-energy",session.stamina/session.fish.stamina,safe)
-                UpdateMeter("tension-bar",session.tension,session.straining and danger or gold)
+                local tt = session.tension >= 0.74 and danger or session.tension >= 0.5 and amber or safe
+                UpdateMeter("tension-bar",session.tension,tt)
             else
                 UpdateMeter("power-bar",session.power,session:OnKoi() and safe or gold)
             end

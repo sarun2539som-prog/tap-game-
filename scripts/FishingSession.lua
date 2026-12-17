@@ -195,7 +195,9 @@ function Session:_tickReeling(dt)
         else
             self.struggleTimer = self.struggleTimer - dt
             if self.struggleTimer <= 0 then
-                self.struggleTimer = fish.struggle
+                -- 垂死挣扎：体力不足 30% 时冲刺更频繁，最后时刻最紧张。
+                local frantic = self.stamina < self.fish.stamina * 0.3
+                self.struggleTimer = fish.struggle * (frantic and 0.55 or 1)
                 self.warning = .4
             end
         end
