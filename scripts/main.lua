@@ -94,6 +94,7 @@ function FishThumb:Render(vg)
     if l.w <= 0 or l.h <= 0 then return end
     local m = FishPortraits.Project(self.fishId, self.mutation or "normal", 0)
     if not m then return end
+    local locked = self.locked
     nvgSave(vg)
     nvgTranslate(vg, l.x + l.w / 2, l.y + l.h / 2)
     local scale = math.min(l.w / 176, l.h / 104) * 0.92
@@ -107,13 +108,13 @@ function FishThumb:Render(vg)
         nvgMoveTo(vg, args[1], args[2])
         for i = 3, #args, 2 do nvgLineTo(vg, args[i], args[i + 1]) end
         nvgClosePath(vg)
-        nvgFillColor(vg, ThumbColor(c))
+        nvgFillColor(vg, ThumbColor(locked and 0x8a949e or c))
         nvgFill(vg)
     end
     function p.oval(c, a, x, y, w, h)
         nvgBeginPath(vg)
         nvgEllipse(vg, x, y, w, h)
-        nvgFillColor(vg, ThumbColor(c, a))
+        nvgFillColor(vg, ThumbColor(locked and 0x8a949e or c, a))
         nvgFill(vg)
     end
     FishPortraits.Draw(p, m)
@@ -537,7 +538,7 @@ end
 local function Collection()
     local children = {
         Label("图鉴", 18, C.ink, { fontWeight = "bold", textAlign = "center" }),
-        Label("已发现 " .. player:CaughtCount() .. " / " .. player:TotalFish() .. " 种", 11, C.sub, { textAlign = "center" }),
+        Label("已发现 " .. player:CaughtCount() .. " / " .. player:TotalFish() .. " 种 · 灰色剪影是还没钓到的鱼", 10.5, C.sub, { textAlign = "center" }),
     }
     for _, loc in ipairs(GameData.locations) do
         local caught = player:LocationCaughtCount(loc.id)
@@ -554,25 +555,42 @@ local function Collection()
             titleRow[#titleRow + 1] = Label("集齐 +" .. loc.completeReward, 10, C.accent, { whiteSpace = "nowrap" })
         end
         children[#children + 1] = Row(titleRow, 8)
-        for _, entry in ipairs(loc.fish) do
-            local fish = GameData.fishById[entry.id]
-            if player:HasCaught(fish.id) then
-                local maxW = player:GetMaxWeight(fish.id)
-                local mutation = player:GetBestMutation(fish.id)
-                local row = {
-                    FishThumb { fishId = fish.id, mutation = mutation, width = 50, height = 50, flexShrink = 0 },
-                    UI.Panel { flexGrow = 1, flexBasis = 0, minWidth = 0, gap = 2, children = {
-                        Label(fish.name, 12, C.ink, { whiteSpace = "nowrap" }),
-                        Label(GameData.rarityLabel[fish.rarity] .. " · 最大 " .. maxW .. " 斤", 10, RARITY_COLOR[fish.rarity], { whiteSpace = "nowrap" }),
-                    } },
-                }
-                if mutation ~= "normal" and GameData.mutationById[mutation] then
-                    row[#row + 1] = Label(GameData.mutationById[mutation].name, 10, MUTATION_COLOR[mutation], { whiteSpace = "nowrap" })
+        -- 每行 2 张卡片
+        for i = 1, #loc.fish, 2 do
+            local rowCards = {}
+            for j = i, math.min(i + 1, #loc.fish) do
+                local entry = loc.fish[j]
+                local fish = GameData.fishById[entry.id]
+                local has = player:HasCaught(fish.id)
+                local cardChildren
+                if has then
+                    local maxW = player:GetMaxWeight(fish.id)
+                    local mutation = player:GetBestMutation(fish.id)
+                    local mutName = (mutation ~= "normal" and GameData.mutationById[mutation]) and GameData.mutationById[mutation].name or nil
+                    cardChildren = {
+                        FishThumb { fishId = fish.id, mutation = mutation, width = "100%", height = 64, flexShrink = 0 },
+                        Label(fish.name, 12, C.ink, { fontWeight = "bold", textAlign = "center", whiteSpace = "nowrap" }),
+                        Label(GameData.rarityLabel[fish.rarity], 9.5, RARITY_COLOR[fish.rarity], { textAlign = "center", whiteSpace = "nowrap" }),
+                        Label("最大 " .. maxW .. " 斤 · " .. fish.value .. " 金币", 9, C.sub, { textAlign = "center", whiteSpace = "nowrap" }),
+                    }
+                    if mutName then
+                        cardChildren[#cardChildren + 1] = Label(mutName, 9, MUTATION_COLOR[mutation], { textAlign = "center", whiteSpace = "nowrap" })
+                    end
+                else
+                    cardChildren = {
+                        FishThumb { fishId = fish.id, locked = true, width = "100%", height = 64, flexShrink = 0 },
+                        Label("未发现", 12, C.sub, { fontWeight = "bold", textAlign = "center", whiteSpace = "nowrap" }),
+                        Label(GameData.rarityLabel[fish.rarity], 9.5, RARITY_COLOR[fish.rarity], { textAlign = "center", whiteSpace = "nowrap" }),
+                    }
                 end
-                children[#children + 1] = Row(row, 10)
-            else
-                children[#children + 1] = Label("？？？", 12, C.sub, {})
+                rowCards[#rowCards + 1] = UI.Panel { flexGrow = 1, flexBasis = 0, minWidth = 0, padding = 8, gap = 3,
+                    backgroundColor = has and C.paper2 or C.paper, borderWidth = 1, borderColor = C.line, borderRadius = 4,
+                    children = cardChildren }
             end
+            if #rowCards == 1 then
+                rowCards[2] = UI.Panel { flexGrow = 1, flexBasis = 0, minWidth = 0 }
+            end
+            children[#children + 1] = Row(rowCards, 8, { alignItems = "stretch" })
         end
     end
     children[#children + 1] = UI.Panel { width = "100%", marginTop = 4, children = { Button("返 回", "back-home", GoHome, true) } }
