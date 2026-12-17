@@ -221,6 +221,24 @@ local function build(id,mutation)
         local narrow=kind=="bill" or kind=="sail"
         local nose=narrow and 30 or 6
         local depth=math.min(15,h*.74)
+        -- 身体比例：不同鱼的长短胖瘦，让轮廓有明显差异
+        local bodyLen, widthMul = 123, 1
+        if kind=="round" or kind=="sun" then bodyLen,widthMul=98,1.28
+        elseif kind=="slim" or kind=="long" then bodyLen,widthMul=131,.72
+        elseif kind=="flat" then bodyLen,widthMul=110,1.38
+        elseif kind=="shark" or kind=="tuna" then bodyLen,widthMul=127,.9
+        elseif kind=="perch" then bodyLen,widthMul=118,1.12
+        elseif kind=="bill" then bodyLen,widthMul=132,.8
+        elseif kind=="carp" then bodyLen,widthMul=115,1.02
+        elseif kind=="whisker" then bodyLen,widthMul=104,1.15
+        elseif kind=="dragon" then bodyLen,widthMul=128,.85
+        elseif kind=="lantern" then bodyLen,widthMul=100,1.05
+        elseif kind=="sail" then bodyLen,widthMul=135,.75 end
+        -- 背部曲线：高背鱼拱起，流线鱼平缓
+        local backArch = 1
+        if kind=="perch" then backArch = 1.6
+        elseif kind=="shark" or kind=="tuna" then backArch = 0.55
+        elseif kind=="round" or kind=="sun" then backArch = 1.2 end
         local function bodyPaint(x,y,i,j)
             local f=(y-45)/h
             local c=mix(base,dark,math.max(0,-f)*.97)
@@ -238,15 +256,16 @@ local function build(id,mutation)
             {.40,-.05,.95,.96},{.54,-.065,1,1},{.66,-.04,.90,.92},
             {.77,-.015,.72,.73},{.87,0,.48,.48},{.95,.01,.28,.28},{1,0,.22,.19},{1.03,0,0,0}
         }) do
-            profile[i]={nose+(123-nose)*q[1],45+h*q[2],h*q[3],depth*q[4]}
+            local yOff = q[2] < 0 and q[2] * backArch or q[2]
+            profile[i]={nose+(bodyLen-nose)*q[1],45+h*yOff,h*q[3]*widthMul,depth*q[4]}
         end
         hull(profile,bodyPaint,14)
         if kind=="sun" then
             fan({95,44,0},{{68,22},{102,2},{122,44},{102,89},{68,59}},fin,-1)
         else
-            local fork=kind=="tuna" and 158 or 153
-            fan({113,45,0},{{124,39},{140,29},{fork,21},{151,27},{149,33},{146,38},
-                {144,45},{147,52},{149,57},{fork,69},{144,64},{137,60},{124,51}},fin,-1)
+            local fork=kind=="tuna" and (bodyLen+35) or (bodyLen+30)
+            fan({bodyLen-10,45,0},{{bodyLen+1,39},{bodyLen+17,29},{fork,21},{bodyLen+28,27},{bodyLen+26,33},{bodyLen+23,38},
+                {bodyLen+21,45},{bodyLen+24,52},{bodyLen+26,57},{fork,69},{bodyLen+21,64},{bodyLen+14,60},{bodyLen+1,51}},fin,-1)
         end
         local top=45-h
         local crest=(kind=="sail" or kind=="dragon") and 2 or top-13
@@ -259,7 +278,7 @@ local function build(id,mutation)
         end
         fan({91,49,0},{{79,45+h*.8},{101,52+h},{94,49+h*.53}},fin,-1)
         fan({53,50,-3},{{45,45+h*.65},{63,55+h},{61,45+h*.7}},fin,-1)
-        local cheek=nose+(123-nose)*.29
+        local cheek=nose+(bodyLen-nose)*.29
         local d=depth*.88
         fan({cheek+2,48,d},{{cheek+14,48,d+1},{cheek+30,54,d+5},
             {cheek+27,58,d+4},{cheek+21,59,d+3},{cheek+8,55,d}},fin,1,1)
@@ -275,7 +294,7 @@ local function build(id,mutation)
             ribbon({{54,31,0},{43,7,1},{22,7,1},{16,19,1}},base,2,-1)
             oval(16,20,1,5,5,4,0xFFDA6F)
         end
-        eye(nose+(123-nose)*.15,45-h*.08,depth*.51,kind=="slim" and 3.1 or 4.2)
+        eye(nose+(bodyLen-nose)*.15,45-h*.08,depth*.51,kind=="slim" and 3.1 or 4.2)
         if kind=="flat" then eye(nose+26,39,depth*.72,3.3) end
     end
     return m
