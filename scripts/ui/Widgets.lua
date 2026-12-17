@@ -5,7 +5,6 @@ local UI = require("urhox-libs/UI")
 local FishPortraits = require("FishPortraits")
 local Theme = require("ui/Theme")
 local C = Theme.C
-local RARITY_COLOR = Theme.RARITY_COLOR
 
 local Widgets = {}
 
@@ -54,45 +53,53 @@ local function ThumbColor(c, a)
     end
     return ThumbColors[key]
 end
+function Widgets.FishBrush(vg, locked)
+    local p = {}
+    function p.poly(c, x, y, ...)
+        nvgBeginPath(vg)
+        nvgMoveTo(vg, x, y)
+        for i = 1, select("#", ...), 2 do
+            local u, v = select(i, ...)
+            nvgLineTo(vg, u, v)
+        end
+        nvgClosePath(vg)
+        nvgFillColor(vg, ThumbColor(locked and 0x98A5A6 or c))
+        nvgFill(vg)
+    end
+    function p.oval(c, a, x, y, w, h)
+        nvgBeginPath(vg)
+        nvgEllipse(vg, x, y, w, h)
+        nvgFillColor(vg, ThumbColor(locked and 0x98A5A6 or c, a))
+        nvgFill(vg)
+    end
+    return p
+end
+
 local FishThumb = UI.Widget:Extend("FishThumb")
+function Widgets.FishThumb(props)
+    local thumb = FishThumb(props)
+    -- 自定义字段不会自动成为 Widget 成员。每张卡片单独保留鱼种和变异。
+    thumb.fishId, thumb.mutation, thumb.locked = props.fishId, props.mutation or "normal", props.locked
+    return thumb
+end
+
 function FishThumb:Render(vg)
     local l = self:GetAbsoluteLayout()
-    if l.w <= 0 or l.h <= 0 then return end
-    local m = FishPortraits.Project(self.fishId, self.mutation or "normal", 0)
-    if not m then return end
-    local locked = self.locked
-    -- 未发现：用稀有度颜色的半透明剪影，保留形状又看得见颜色区分；无稀有度时用灰色。
-    local lockedCol
-    if locked and self.rarity and RARITY_COLOR[self.rarity] then
-        local rc = RARITY_COLOR[self.rarity]
-        lockedCol = rc[1] * 65536 + rc[2] * 256 + rc[3]
+    -- ScrollView 用画布变换滚动内容，布局坐标不包含滚动偏移。
+    local scroll = UI.GetRoot():FindById("page-scroll")
+    local y = l.y - (scroll and scroll.state.scrollY or 0)
+    if l.w <= 0 or l.h <= 0 or y + l.h < 0 or y > UI.GetHeight() then return end
+    if not self.model then
+        self.model = FishPortraits.Pose(FishPortraits.NewModel(self.fishId, self.mutation), 0)
     end
     nvgSave(vg)
     nvgTranslate(vg, l.x + l.w / 2, l.y + l.h / 2)
     local scale = math.min(l.w / 176, l.h / 104) * 0.92
     nvgScale(vg, scale, scale)
     nvgTranslate(vg, -80, -46)
-    local p = {}
-    function p.poly(c, ...)
-        local args = { ... }
-        if #args < 6 then return end
-        nvgBeginPath(vg)
-        nvgMoveTo(vg, args[1], args[2])
-        for i = 3, #args, 2 do nvgLineTo(vg, args[i], args[i + 1]) end
-        nvgClosePath(vg)
-        nvgFillColor(vg, ThumbColor(locked and (lockedCol or 0x8a949e) or c, locked and 150 or 255))
-        nvgFill(vg)
-    end
-    function p.oval(c, a, x, y, w, h)
-        nvgBeginPath(vg)
-        nvgEllipse(vg, x, y, w, h)
-        nvgFillColor(vg, ThumbColor(locked and (lockedCol or 0x8a949e) or c, locked and 150 or a))
-        nvgFill(vg)
-    end
-    FishPortraits.Draw(p, m)
+    FishPortraits.Draw(Widgets.FishBrush(vg, self.locked), self.model)
     nvgRestore(vg)
 end
-Widgets.FishThumb = FishThumb
 
 function Widgets.Slot(node)
     return UI.Panel { flexGrow = 1, flexBasis = 0, minWidth = 0, children = { node } }

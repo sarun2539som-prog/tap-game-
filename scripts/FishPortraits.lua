@@ -90,14 +90,14 @@ local function mix(a,b,t)
 end
 
 -- 模型只在换鱼时生成。每帧复用顶点、索引和深度排序缓冲区。
-local function build(id,mutation)
+function Portraits.NewModel(id,mutation)
     local kind,base,fin,pattern = table.unpack(shapes[id] or shapes.crucian)
     local belly = 0xFFE6BE
     if mutation=="golden" then base,fin=0xF6A31D,0xD86416
     elseif mutation=="mythic" then base,fin=0xA957C8,0xF4779E
     elseif mutation=="shiny" then belly,fin=0xC0FFFC,0x39BADE end
     local dark=mix(base,0x211C31,.51)
-    local m={points={},faces={},eyes={},visible={},supports=supports[kind] or defaultSupports}
+    local m={id=id,mutation=mutation,points={},faces={},eyes={},visible={},supports=supports[kind] or defaultSupports}
     local function vertex(x,y,z,flex)
         local v={x=x,y=y,z=z,flex=flex or 0}
         m.points[#m.points+1]=v
@@ -339,10 +339,13 @@ end
 
 function Portraits.Project(id,mutation,swing)
     if not current or current.id~=id or current.mutation~=mutation then
-        current=build(id,mutation)
-        current.id,current.mutation=id,mutation
+        current=Portraits.NewModel(id,mutation)
     end
-    local m=current
+    return Portraits.Pose(current,swing)
+end
+
+-- 每条游鱼持有独立网格，复用顶点和三角面，只计算新的姿势。
+function Portraits.Pose(m,swing)
     local beat=(swing or 0)/8
     local yaw=.065+beat*.11
     local roll=.07+beat*.15
