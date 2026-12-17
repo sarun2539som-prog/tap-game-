@@ -21,6 +21,7 @@ function PlayerState.New()
     self.rodEnhance = {} -- rodId -> 强化等级
     self.selectedLocation = "lake"
     self.unlockedLocations = { lake = true }
+    self.locationMode = {} -- locationId -> "secret" 表示绝密模式
     self.caught = {} -- fishId -> true
     self.maxWeight = {} -- fishId -> 最大重量
     self.maxWeightEver = 0
@@ -138,6 +139,18 @@ function PlayerState:SelectLocation(id)
     if not self:IsLocationUnlocked(id) then return false end
     self.selectedLocation = id
     return true
+end
+
+-- 绝密模式
+function PlayerState:IsSecretMode(locationId)
+    return self.locationMode[locationId] == "secret"
+end
+function PlayerState:ToggleSecretMode(locationId)
+    if self:IsSecretMode(locationId) then
+        self.locationMode[locationId] = nil
+    else
+        self.locationMode[locationId] = "secret"
+    end
 end
 
 -- 图鉴、重量、变异

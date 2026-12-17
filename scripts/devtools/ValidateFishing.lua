@@ -41,7 +41,11 @@ local function TestGameData()
     end
     for _, loc in ipairs(GameData.locations) do
         V.assert(#loc.fish >= 1, "钓点有鱼群：" .. loc.id)
+        V.assert(loc.secretCost and loc.secretCost > 0, "绝密收费已配置：" .. loc.id)
     end
+    V.assert(GameData.secretLuck and GameData.secretLuck > 0, "绝密幸运加成已配置")
+    local legendaryBoost = 1 + GameData.secretLuck * (GameData.rarityLuckFactor.legendary or 0)
+    V.assert(legendaryBoost >= 8, "绝密模式传说鱼权重倍率≥8，实际 " .. legendaryBoost)
 end
 
 local function BuildConfig(random)
@@ -221,6 +225,12 @@ local function TestPlayerState()
     player:CheckAchievements()
     V.assert(player:HasAchievement("first_catch"), "首钓成就达成")
     V.assert(player:HasAchievement("mutation"), "变异成就达成")
+    -- 绝密模式切换与存档
+    V.assert(not player:IsSecretMode("lake"), "默认普通模式")
+    player:ToggleSecretMode("lake")
+    V.assert(player:IsSecretMode("lake"), "切到绝密模式")
+    player:ToggleSecretMode("lake")
+    V.assert(not player:IsSecretMode("lake"), "切回普通模式")
     -- 图鉴集齐奖励
     local lake = GameData.locationById.lake
     for _, entry in ipairs(lake.fish) do
@@ -230,6 +240,13 @@ local function TestPlayerState()
     V.assert(#claimed == 1 and claimed[1].id == "lake", "集齐湖泊获奖励")
     V.assert(player:HasClaimedCollectionReward("lake"), "标记已领奖")
     V.assert(#player:CheckCollectionRewards() == 0, "重复领奖被忽略")
+end
+
+local function TestSecretMode()
+    local cfg = BuildConfig(function() return 0.5 end)
+    cfg.secretMode = true
+    local fs = FishingSession.New(cfg):_pickFish()
+    V.assert(fs and GameData.rarityLabel[fs.rarity] ~= nil, "绝密模式正常钓到鱼")
 end
 
 -- 真实加载 WAV，用记录调用的声源核对时序，避免测试额外发声。
@@ -323,6 +340,7 @@ V.atFrame(10, function()
     TestGrip()
     TestAllFish()
     TestPlayerState()
+    TestSecretMode()
     V.assert(Find("go-fish") ~= nil, "首页「去钓鱼」按钮存在")
     V.assert(Find("go-shop") ~= nil, "首页「商店」按钮存在")
     V.assert(Find("go-inventory") ~= nil, "首页「背包卖鱼」按钮存在")

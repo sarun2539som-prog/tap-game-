@@ -180,11 +180,22 @@ local function BeginFishing(locationId)
         return
     end
     if not player:CanUseBait(player.equippedBait) then player.equippedBait = "worm" end
+    local secretMode = player:IsSecretMode(locationId)
+    if secretMode then
+        local cost = GameData.locationById[locationId].secretCost
+        if not player:Spend(cost) then
+            toast = "金币不足，无法进入绝密模式"
+            screen, rebuild = "locations", true
+            return
+        end
+        toast = "绝密模式：-" .. cost .. " 金币，稀有鱼概率大幅提升"
+    end
     session:SetConfig({
         rod = EnhancedRod(), line = LineDef(), hook = HookDef(), float = FloatDef(),
         bait = Bait(), location = GameData.locationById[locationId],
         shoal = math.random() < .5 and -.4 or .4,
         weather = Weather.GetCurrent(locationId), hour = Weather.BeijingHour(),
+        secretMode = secretMode,
     })
     pointer, screen, rebuild = nil, "fishing", true
 end
@@ -407,6 +418,13 @@ local function Locations()
             Label(loc.desc, 10.5, C.sub, {}),
         }
         if unlocked then
+            local secret = player:IsSecretMode(loc.id)
+            card[#card + 1] = UI.Panel { width = "100%", marginTop = 4,
+                children = { Button(secret and ("绝密模式 ON · " .. loc.secretCost .. " 金币/次") or "绝密模式 OFF",
+                    "secret-" .. loc.id, function()
+                        player:ToggleSecretMode(loc.id)
+                        SaveNow(); rebuild = true
+                    end, not secret) } }
             card[#card + 1] = UI.Panel { width = "100%", marginTop = 4,
                 children = { Button("进入钓鱼", "go-" .. loc.id, function() BeginFishing(loc.id) end) } }
         else
