@@ -77,13 +77,47 @@ local function fight()
     return s
 end
 
+local function SecureFish(s)
+    for _ = 1, 1200 do
+        if s.phase ~= "grip" then break end
+        s:Tick(1/60)
+        if s:InTarget() then s:Grip() end
+    end
+end
+
+local function TestGrip()
+    local function surface(id)
+        local s = FishingSession.New(BuildConfig(function() return .5 end))
+        s.fish = GameData.fishById[id]
+        s:_surface()
+        return s
+    end
+    local easy, rare = surface("crucian"), surface("golden_koi")
+    V.assert(easy.grip.width > rare.grip.width and easy.grip.speed < rare.grip.speed
+        and easy.grip.required < rare.grip.required, "实际售价越高，目标越窄、速度越快、要求越高")
+    V.assert(easy:Grip() == nil and easy.grip.misses == 0, "刚举起时忽略误触")
+    for attempt = 1,3 do
+        easy:Tick(1)
+        V.assert(easy:Grip() == false and easy.grip.misses == attempt, "按偏一次仅计一次失误")
+        V.assert(easy:Grip() == nil and easy.grip.misses == attempt, "连点不能重复判定")
+    end
+    easy:Tick(.4)
+    V.assert(easy.phase == "jump" and easy.result == nil, "三次失误跳回水面")
+    easy:Tick(1.1)
+    V.assert(easy.result == "slipped" and easy:Grip() == nil, "跳脱后不能再次抓取")
+    for _=1,200 do rare:Tick(.05) end
+    V.assert(rare.result == "slipped", "未按键也会错过本轮")
+end
+
 local function TestSessionCatch()
     local s = fight()
     for i=1,100 do
         s:Pull(s.tension<.62,s.fishX)
         s:Tick(.05)
-        if s.phase=="result" then break end
+        if s.phase~="reeling" then break end
     end
+    V.assert(s.phase=="grip" and not s.result, "耗尽体力尚未入包")
+    SecureFish(s)
     V.assert(s.result=="caught" and s.caughtValue>0 and s.weight>0,"跟鱼左右移动并控制拉力成功捕获")
     local caught = s.caughtValue
     s:Tick(80)
@@ -119,14 +153,21 @@ local function TestAllFish()
             local hold = s.tension < .22 or (s.holding and s.tension < .62)
             s:Pull(hold,s.fishX)
             s:Tick(1/30)
-            if s.phase=="result" then break end
+            if s.phase~="reeling" then break end
         end
+        V.assert(require("FishPortraits").Has(fish.id),"低多边形鱼种：" .. fish.id)
+        SecureFish(s)
         V.assert(s.result=="caught","基础装备能钓起：" .. fish.id)
     end
 end
 
 local function TestPlayerState()
     local player = PlayerState.New()
+    V.assert(player.volume == 100 and not player.muted, "旧存档默认音量不变")
+    player:SetVolume(-10)
+    V.assert(player.volume == 0, "音量下限")
+    player:SetVolume(110)
+    V.assert(player.volume == 100, "音量上限")
     V.assert(player.coins == 60 and player:CaughtCount() == 0, "初始状态")
     -- 金币不足时拒绝购买
     V.assert(not player:BuyBait("bread", 3), "金币不足时买 3 个面包被拒绝")
@@ -195,7 +236,7 @@ local function TestAudio()
     end
     local mix = require("FishingAudio").New(node)
     local channels = mix.channels
-    for _, name in ipairs({"shore", "cast", "splash", "bite", "reel", "catch"}) do
+    for _, name in ipairs({"shore", "cast", "splash", "bite", "reel", "catch", "click"}) do
         if not V.assert(channels[name] ~= nil, "加载钓鱼音效：" .. name) then return end
     end
     local shore, reel = channels.shore.source, channels.reel.source
@@ -206,6 +247,14 @@ local function TestAudio()
     local first = shore.gain
     mix:Update(2, "bait", s)
     V.assert(shore.count == 1 and first > 0 and first < shore.gain and shore.gain < 0.1, "环境音渐入，换饵不断音")
+    local original = shore.gain
+    mix:SetVolume(40, false)
+    mix:Click()
+    V.assert(math.abs(shore.gain - original*.4) < .0001 and channels.click.source.count == 1, "总音量实时调节环境声和点击反馈")
+    mix:SetVolume(40, true)
+    mix:Click()
+    V.assert(shore.gain == 0 and channels.click.source.gain == 0 and channels.click.source.count == 1, "静音不播放点击声")
+    mix:SetVolume(100, false)
     for _, phase in ipairs({"casting","waiting","biting","waiting","biting","reeling"}) do
         s.phase = phase
         mix:Update(0.1, "fishing", s)
@@ -226,11 +275,20 @@ local function TestAudio()
     for _, result in ipairs({"escaped","line_broke","caught"}) do
         s.phase, s.holding = "reeling", true
         mix:Update(0.1, "fishing", s)
+        if result == "caught" then
+            s.phase = "grip"
+            mix:Update(0.1, "grip", s)
+            mix:Update(0.1, "grip", s)
+        end
         s.phase, s.result = "result", result
         mix:Update(0.1, "result", s)
         mix:Update(0.1, "result", s)
-        V.assert(channels.catch.source.count == (result == "caught" and 1 or 0), "仅成功时响一次出水声：" .. result)
+        V.assert(channels.catch.source.count == (result == "caught" and 1 or 0), "鱼出水时只响一次，结算不重复播：" .. result)
     end
+    s.phase, s.grip = "jump", {flight=.78}
+    mix:Update(.1, "grip", s)
+    mix:Update(.1, "grip", s)
+    V.assert(channels.splash.source.count == 2, "跳回水中只响一次")
     mix:Update(1, "inventory", s)
     V.assert(not shore.active and not reel.active, "离开钓点淡出并停播")
     mix:Stop()
@@ -241,6 +299,7 @@ V.atFrame(10, function()
     TestGameData()
     TestSessionCatch()
     TestSessionEscape()
+    TestGrip()
     TestAllFish()
     TestPlayerState()
     V.assert(Find("go-fish") ~= nil, "首页「去钓鱼」按钮存在")
@@ -248,8 +307,16 @@ V.atFrame(10, function()
     V.assert(Find("go-inventory") ~= nil, "首页「背包卖鱼」按钮存在")
 end)
 
-V.atFrame(15, function() Click("go-fish") end)
-V.atFrame(20, function()
+V.atFrame(11, function() Click("go-settings") end)
+V.atFrame(13, function() Click("volume-down") end)
+V.atFrame(15, function()
+    local saved = PlayerState.New()
+    V.assert(require("SaveLoad").Load(saved) and saved.volume == 90, "总音量保存到本地")
+    Click("volume-up")
+end)
+V.atFrame(17, function() Click("back-home") end)
+V.atFrame(19, function() Click("go-fish") end)
+V.atFrame(21, function()
     V.assert(Find("go-lake") ~= nil, "场地列表显示湖泊入口")
     V.assert(Find("unlock-river") ~= nil, "河流显示解锁按钮")
 end)
@@ -292,12 +359,18 @@ V.atFrame(85,function()
     V.assert(game.phase=="casting","松手抛竿")
 end)
 
-local entered,hooked,holding = false,false,false
+local entered,hooked,holding,secured = false,false,false,false
 for frame=90,600,3 do
     V.atFrame(frame,function()
         if entered then return end
         if Find("again-button") then entered=true; return end
-        if game.phase=="biting" then
+        if game.phase=="grip" then
+            if not secured then
+                V.assert(Find("grip-meter") ~= nil and not Find("again-button"),"先稳鱼，再入包")
+                secured = true
+            end
+            if game:InTarget() then Point("grip-button","onPointerDown",80,20) end
+        elseif game.phase=="biting" then
             Point("water-touch","onPointerDown",190,420)
             Point("water-touch","onPointerMove",190,340)
             hooked=game.phase=="reeling"
@@ -314,8 +387,8 @@ for frame=90,600,3 do
 end
 V.atFrame(610,function()
     V.assert(hooked,"上滑手势进入遛鱼")
-    V.assert(entered and game.result=="caught","交互链路成功钓到鱼")
-    V.assert(Find("fish-sprite")~=nil and Find("inventory-button")~=nil,"举鱼展示和背包入口")
+    V.assert(entered and secured and game.result=="caught","交互链路成功钓到鱼")
+    V.assert(Find("angler-view")~=nil and Find("inventory-button")~=nil,"举鱼展示和背包入口")
 end)
 V.atFrame(615,function() Click("inventory-button") end)
 V.atFrame(625,function() V.assert(Find("back-home")~=nil,"进入背包界面") end)

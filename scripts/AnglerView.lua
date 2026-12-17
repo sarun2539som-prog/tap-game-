@@ -1,6 +1,7 @@
 -- 第一人称绘制。水面按透视深度定位；手、竿与轮用低多边形截面建模，
 -- 直接投影到 UI 的 NanoVG 画布，和触控坐标使用同一套安全区布局。
 local UI = require("urhox-libs/UI")
+local Portraits = require("FishPortraits")
 local View = UI.Widget:Extend("AnglerView")
 local sin, cos, pi, abs = math.sin, math.cos, math.pi, math.abs
 local colors = {}
@@ -43,6 +44,14 @@ local function brush(vg)
             nvgFillColor(vg,color(c,a))
             nvgFill(vg)
         end
+    end
+    function b.curve(c,w,x,y,u,v,ex,ey,a)
+        nvgBeginPath(vg)
+        nvgMoveTo(vg,x,y)
+        nvgQuadTo(vg,u,v,ex,ey)
+        nvgStrokeWidth(vg,w)
+        nvgStrokeColor(vg,color(c,a))
+        nvgStroke(vg)
     end
     function b.fade(c,d,y,h,a)
         nvgBeginPath(vg)
@@ -367,6 +376,66 @@ local function water(b,s,t,h)
     return x,y-22
 end
 
+-- 鱼在掌心腾跃，鱼尾和胸鳍独立摆动。跳脱后沿抛物线落回远处的水面。
+local function inHands(vg,b,s,t,h)
+    local g = s.grip
+    local flying = s.phase == "jump"
+    local won = s.result == "caught"
+    local flight = math.min(1,(g.flight or 0)/.72)
+    local lift = math.max(0,1-g.age/.55)^2
+    local rest = h*.385
+    local hop = 0
+    if not flying and not won then
+        local cycle = math.max(0,g.age-.48) % 1.5
+        if cycle < .84 then
+            local beat = cycle % .42 / .42
+            hop = 4*beat*(1-beat) * (cycle < .42 and 29 or 16)
+        end
+        if g.feedback == "miss" then hop = hop + 22*sin(pi*g.pause/.38) end
+    end
+    local spread,depth = Portraits.Support(s.fish.id)
+    local handY = rest+depth+lift*h*.37-hop*.16+flight*h*.42
+    local swing = sin(t*(won and 4 or 15))
+    local side = hop*.1*swing
+    hands(b,h,200-spread+side,handY,-1,true)
+    hands(b,h,200+spread+side,handY,1,true)
+    if flight < 1 then
+        local x = 200+side-75*flight
+        local y = rest+lift*h*.37-hop+(h*.55-rest)*flight-h*.22*4*flight*(1-flight)
+        local scale = 1.88*(1-lift*.55)*(1-flight*.78)
+        nvgSave(vg)
+        nvgTranslate(vg,x,y)
+        -- 起跳抬头，过最高点后转向水面。
+        local pitch = flying and (1.15 - 2.42*flight)*math.min(1,flight*6) or 0
+        nvgRotate(vg,pitch-hop*.007+swing*(won and .012 or .055))
+        nvgScale(vg,scale,scale)
+        nvgTranslate(vg,-80,-46)
+        Portraits.Draw(b,s.fish.id,s.mutation,swing*(won and 2 or 8))
+        nvgRestore(vg)
+        -- 最前面的手指压在鱼腹前，离手后不再跟随鱼。
+        if flight == 0 then
+            for _,dir in ipairs({-1,1}) do
+                for i=0,2 do
+                    local u = 200+side+dir*(spread-12+i*12)
+                    local v = handY-18+3*i
+                    b.line(0xA45436,255,12,u,v+10,u-dir*5,v)
+                    b.line(0xF9A46D,255,10,u,v+8,u-dir*5,v-1)
+                    b.oval(0xFFD2A2,255,u-dir*5,v-2,4.8,4.3)
+                end
+            end
+        end
+    end
+    if flying then
+        local p = ((g.flight or 0)-.7)/.35
+        if p>=0 then
+            splash(b,125,h*.55,p)
+            b.oval(0xC6FFFF,190,125,h*.55,13+52*p,3+12*p,2)
+        end
+    elseif not won then
+        splash(b,200,h*.56,g.age*1.5)
+    end
+end
+
 function View:Render(vg)
     local l,s = self:GetAbsoluteLayout(),self.session
     if l.w<=0 or l.h<=0 then return end
@@ -387,11 +456,11 @@ function View:Render(vg)
         b.poly(c[4],x-5,h,u,y,x+6,h)
         b.line(c[7],110,1.3,x,h,u,y)
     end
-    if s.phase=="result" and s.result=="caught" then
-        local y=h*.46+math.max(0,1-self.lift*1.8)^2*h*.37
-        hands(b,h,105,y,-1,true)
-        hands(b,h,295,y,1,true)
-        splash(b,200,h*.56,self.lift*1.5)
+    if s.phase=="grip" or s.phase=="jump" or s.result=="caught" then
+        inHands(vg,b,s,t,h)
+    elseif s.result=="slipped" then
+        b.oval(0xBCF9F5,140,125,h*.55,42+8*sin(t*3),9,1.6)
+        shadow(b,125+math.sin(t)*75,h*.56,1.45,cos(t)>0 and 1 or -1,t)
     else
         local x,y=water(b,s,t,h)
         rod(b,s,t,h,x,y)
@@ -401,6 +470,6 @@ end
 
 return function(session)
     local view=View {id="angler-view",position="absolute",left=0,right=0,top=0,bottom=0,pointerEvents="none"}
-    view.session,view.clock,view.lift=session,0,0
+    view.session,view.clock=session,0
     return view
 end

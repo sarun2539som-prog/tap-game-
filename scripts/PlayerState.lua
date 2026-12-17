@@ -33,7 +33,14 @@ function PlayerState.New()
     self.unlockedAchievements = {}
     self.seenTutorial = false
     self.vibration = true
+    self.volume = 100
+    self.muted = false
     return self
+end
+
+function PlayerState:SetVolume(value)
+    self.volume = math.max(0, math.min(100, math.floor(tonumber(value) or 100)))
+    self.muted = false
 end
 
 function PlayerState:CanAfford(cost) return self.coins >= cost end

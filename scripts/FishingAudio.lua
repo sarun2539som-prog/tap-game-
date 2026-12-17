@@ -3,7 +3,7 @@ local FishingAudio = {}
 FishingAudio.__index = FishingAudio
 
 local levels = {
-    shore = 0.067, reel = 0.101,
+    shore = 0.067, reel = 0.101, click = 0.24,
     cast = 0.155, splash = 0.26, bite = 0.275, catch = 0.48,
 }
 
@@ -21,6 +21,21 @@ function FishingAudio.New(node)
     return self
 end
 
+-- 只修改游戏自己的声源，包含正在播放的环境声和一次性反馈。
+function FishingAudio:SetVolume(percent, muted)
+    local factor = muted and 0 or math.max(0, math.min(100, tonumber(percent) or 100)) / 100
+    for name, channel in pairs(self.channels) do
+        channel.level = levels[name] * factor
+        local loop = name == "shore" or name == "reel"
+        channel.source.gain = channel.level * (loop and channel.volume or 1)
+    end
+end
+
+function FishingAudio:Click()
+    local c = self.channels.click
+    if c and c.level > 0 then c.source:Play(c.sound, 0, c.level) end
+end
+
 local function fade(channel, target, dt, duration)
     if not channel or dt <= 0 or channel.volume == target then return end
     if channel.volume == 0 then channel.source:Play(channel.sound, 0, 0) end
@@ -35,8 +50,9 @@ local function fade(channel, target, dt, duration)
 end
 
 function FishingAudio:Update(dt, screen, session)
-    local atWater = screen == "fishing" or screen == "bait" or screen == "result"
+    local atWater = screen == "fishing" or screen == "grip" or screen == "bait" or screen == "result"
     local phase = atWater and session.phase or nil
+    if phase == "jump" and session.grip.flight >= 0.7 then phase = "splashback" end
     local pulling = phase == "reeling" and session.holding
     local channels = self.channels
     fade(channels.shore, atWater and 1 or 0, dt, atWater and 1.6 or 0.85)
@@ -50,9 +66,11 @@ function FishingAudio:Update(dt, screen, session)
         event = "splash"
     elseif phase == "biting" then
         event = "bite"
-    elseif phase == "result" and session.result == "caught" then
+    elseif phase == "grip" then
         -- 举鱼动画开始的这一帧只播一次出水声。
         event = "catch"
+    elseif phase == "splashback" then
+        event = "splash"
     end
     self.phase = phase
     local channel = channels[event]

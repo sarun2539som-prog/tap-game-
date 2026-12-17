@@ -3,6 +3,7 @@
 local UI = require("urhox-libs/UI")
 local AnglerView = require("AnglerView")
 local FishingAudio = require("FishingAudio")
+local GripMeter = require("GripMeter")
 local GameData = require("GameData")
 local PlayerState = require("PlayerState")
 local FishingSession = require("FishingSession")
@@ -27,38 +28,6 @@ local MUTATION_COLOR = {
     shiny = {120, 200, 220, 255}, giant = {220, 130, 60, 255},
     golden = {230, 190, 40, 255}, mythic = {200, 80, 200, 255},
 }
-
--- 鱼 id → 图文件名（60 种鱼全部精确映射）
-local FISH_IMAGE_BY_ID = {
-    crucian = "fish_crucian", carp = "fish_carp", koi = "fish_koi", golden_koi = "fish_golden_koi",
-    grasscarp = "fish_grasscarp", bream = "fish_bream", blackcarp = "fish_blackcarp",
-    silvercarp = "fish_silvercarp", mandarinfish = "fish_mandarinfish", softshell_turtle = "fish_softshell_turtle",
-    whitebait = "fish_whitebait", gudgeon = "fish_gudgeon", opsariichthys = "fish_opsariichthys",
-    bitterling = "fish_bitterling", bass = "fish_bass", culter = "fish_culter", catfish = "fish_catfish",
-    snakehead = "fish_snakehead", giant_salamander = "fish_giant_salamander", river_spirit = "fish_river_spirit",
-    sardine = "fish_sardine", herring = "fish_herring", flounder = "fish_flounder", sea_perch = "fish_sea_perch",
-    sea_bream = "fish_sea_bream", grouper = "fish_grouper", spanish_mackerel = "fish_spanish_mackerel",
-    tuna = "fish_tuna", sailfish = "fish_sailfish", mermaid = "fish_mermaid",
-    lanternfish = "fish_lanternfish", krill = "fish_krill", octopus = "fish_octopus", jellyfish = "fish_jellyfish",
-    sunfish = "fish_sunfish", manta_ray = "fish_manta_ray", shark = "fish_shark", giant_octopus = "fish_giant_octopus",
-    giant_squid = "fish_giant_squid", leviathan = "fish_leviathan",
-    loach = "fish_loach", ricefish = "fish_ricefish", swamp_eel = "fish_swamp_eel", bullfrog = "fish_bullfrog",
-    mudskipper = "fish_mudskipper", water_snake = "fish_water_snake", giant_eel = "fish_giant_eel",
-    alligator_gar = "fish_alligator_gar", swamp_dragon = "fish_swamp_dragon", bog_guardian = "fish_bog_guardian",
-    arctic_char = "fish_arctic_char", whitefish = "fish_whitefish", grayling = "fish_grayling", burbot = "fish_burbot",
-    salmon = "fish_salmon", trout = "fish_trout", pike = "fish_pike", sturgeon = "fish_sturgeon",
-    ice_dragonfish = "fish_ice_dragonfish", frost_leviathan = "fish_frost_leviathan",
-}
--- 稀有度 → 鱼图（兕底）
-local FISH_IMAGE_BY_RARITY = {
-    common = "fish_crucian", uncommon = "fish_carp", rare = "fish_koi",
-    epic = "fish_koi", legendary = "fish_koi", mythic = "fish_golden_koi", secret = "fish_golden_koi",
-}
-local function FishImage(fish)
-    if not fish then return "fish_crucian.png" end
-    local name = FISH_IMAGE_BY_ID[fish.id] or FISH_IMAGE_BY_RARITY[fish.rarity] or "fish_crucian"
-    return name .. ".png"
-end
 
 local INVENTORY_CAPACITY = 20
 
@@ -89,6 +58,8 @@ local function Row(children, gap, extra)
     return UI.Panel(props)
 end
 
+local audioScene, fishingAudio
+
 local function Button(text, id, action, ghost)
     return UI.Button {
         id = id, text = text, width = "100%", height = 46, flexShrink = 0,
@@ -100,7 +71,10 @@ local function Button(text, id, action, ghost)
         pressedBackgroundColor = ghost and C.paper or C.accentDim,
         boxShadow = false, hoverBoxShadow = false, pressedBoxShadow = false,
         backgroundGradient = false, hoverBackgroundGradient = false, pressedBackgroundGradient = false,
-        onClick = action,
+        onClick = function(...)
+            action(...)
+            fishingAudio:Click()
+        end,
     }
 end
 
@@ -130,7 +104,6 @@ local function Vibrate(kind)
     if player.vibration and sdk then sdk:VibrateShort(kind or "light") end
 end
 
-local audioScene, fishingAudio
 
 local function GoHome() screen = "home"; rebuild = true end
 local function GoLocations() screen = "locations"; rebuild = true end
@@ -403,7 +376,7 @@ local function ShopTab(label, tab)
         text = label, height = 38, flexGrow = 1, flexShrink = 0,
         fontSize = 11, fontWeight = "bold", borderWidth = 1, borderColor = C.line, borderRadius = 3,
         backgroundColor = active and C.ink or C.paper2, textColor = active and C.paper or C.sub,
-        onClick = function() shopTab = tab; rebuild = true end,
+        onClick = function() fishingAudio:Click(); shopTab = tab; rebuild = true end,
     }
 end
 
@@ -635,9 +608,39 @@ local function RecordsScreen()
     return UI.Panel { width = "100%", gap = 8, children = children }
 end
 
+local function ApplyVolume()
+    fishingAudio:SetVolume(player.volume, player.muted)
+    SaveNow()
+    rebuild = true
+end
+
+local function AdjustVolume(step)
+    player:SetVolume(player.volume + step)
+    ApplyVolume()
+end
+
+local function ToggleMute()
+    if player.volume == 0 then player:SetVolume(10)
+    else player.muted = not player.muted end
+    ApplyVolume()
+end
+
 local function Settings()
-    return UI.Panel { width = "100%", gap = 12, children = {
+    local silent = player.muted or player.volume == 0
+    local level = silent and 0 or player.volume
+    return UI.Panel { width = "100%", minHeight = 388, gap = 12, children = {
         Label("设置", 18, C.ink, { fontWeight = "bold", textAlign = "center" }),
+        Row({ Label("游戏总音量", 14, C.ink, {whiteSpace="nowrap"}),
+            Label(level .. "%", 15, C.ink, {id="volume-value",whiteSpace="nowrap",fontWeight="bold"}) }, 8,
+            {justifyContent="space-between"}),
+        Row({
+            UI.Panel {width=76, children={Button("减 10","volume-down",function() AdjustVolume(-10) end,true)}},
+            UI.Panel {height=10,flexGrow=1,flexBasis=0,borderRadius=5,backgroundColor=C.line,children={
+                UI.Panel {width=level.."%",height=10,borderRadius=5,backgroundColor=C.green},
+            }},
+            UI.Panel {width=76, children={Button("加 10","volume-up",function() AdjustVolume(10) end,true)}},
+        }, 12),
+        Button(silent and "恢复声音" or "一键静音","toggle-mute",ToggleMute,true),
         Row({ Label("咬钩与捕获震动", 13, C.ink, { whiteSpace = "nowrap" }),
             Label(player.vibration and "开" or "关", 13, player.vibration and C.green or C.sub, { whiteSpace = "nowrap" }) }, 10,
             { justifyContent = "space-between" }),
@@ -741,23 +744,75 @@ local function BaitPicker()
     return UI.Panel {width="100%",minHeight=554,flexShrink=0,gap=8,children=children}
 end
 
+local danger = {255,99,73,255}
+local safe = {103,229,187,255}
+
+local function GripPrompt()
+    local g = session.grip
+    if session.phase == "jump" then return "没抓稳，鱼跳回水里了", "扑通！", danger end
+    if g.feedback == "hit" then return "稳住了！", "命中", safe end
+    if g.feedback == "miss" then return "手滑了，注意下一次", "错过", danger end
+    if g.pause > 0 then return "准备接住它", "准备", gold end
+    return "指针进入绿区时按下「稳住」", "稳住", gold
+end
+
+local function GripStatus()
+    local g = session.grip
+    return "命中 " .. g.hits .. " / " .. g.required .. "        失误 " .. g.misses .. " / " .. g.maxMisses
+end
+
+local function PressGrip(e)
+    if screen ~= "grip" or e.isPrimary == false then return end
+    local hit = session:Grip()
+    if hit ~= nil then
+        fishingAudio:Click()
+        if not hit then Vibrate("light") end
+    end
+end
+
+local function GripOverlay()
+    local hint, action, tint = GripPrompt()
+    local fish = session.fish
+    local name = fish.name
+    if session.mutation ~= "normal" then name = GameData.mutationById[session.mutation].name .. " " .. name end
+    return UI.SafeAreaView {
+        width="100%", height="100%", padding=15, nativeMenuInset=true,
+        justifyContent="space-between", alignItems="center", children={
+            UI.Panel { width="100%",maxWidth=460,backgroundColor=navy,borderRadius=16,padding=10,children={
+                Label(name .. "  ·  " .. GameData.rarityLabel[fish.rarity],18,gold,{textAlign="center",fontWeight="bold"}),
+                Label(session.weight .. " 斤    价值 " .. session.caughtValue .. " 金币",13,ivory,{textAlign="center"}),
+            }},
+            UI.Panel {width="100%",maxWidth=460,backgroundColor=navy,borderRadius=20,padding=15,gap=7,children={
+                Label(GripStatus(),14,ivory,{id="grip-status",textAlign="center",fontWeight="bold"}),
+                GripMeter(session),
+                Label(hint,14,ivory,{id="grip-hint",textAlign="center"}),
+                UI.Panel {id="grip-button",width="100%",height=55,borderRadius=15,justifyContent="center",
+                    backgroundColor=tint,onPointerDown=PressGrip,children={
+                        Label(action,19,navy,{id="grip-action",fontWeight="bold",textAlign="center",pointerEvents="none"}),
+                    }},
+            }},
+        },
+    }
+end
+
 local function FishingRoot()
     local children = { AnglerView(session) }
     if screen == "fishing" then
         children[2] = Touch {id="water-touch",position="absolute",left=0,right=0,top=0,bottom=0}
         children[3] = FishingOverlay()
+    elseif screen == "grip" then
+        children[2] = GripOverlay()
     else
         local fish = session.fish
         local caught = session.result == "caught"
         local title = session.result == "escaped" and "鱼脱钩了" or "鱼线断了"
         local detail = session.result == "escaped" and "别放松太久，及时按住收线" or "拉力变红时松一松，再继续收线"
-        if caught then
+        if session.result == "slipped" then
+            title, detail = "鱼跳回水里了", "下次等指针进入绿区再按，失误 3 次就会跑掉"
+        elseif caught then
             title = fish.name .. "  ·  " .. GameData.rarityLabel[fish.rarity]
             if session.mutation ~= "normal" then title = GameData.mutationById[session.mutation].name .. " " .. title end
             detail = session.weight .. " 斤  ·  " .. session.caughtValue .. " 金币  ·  已收入背包"
-            children[#children+1] = UI.Panel { id="fish-sprite",position="absolute",left="8%",width="84%",
-                top="23%",height="33%",backgroundImage="image/"..FishImage(fish),backgroundFit="contain",
-                pointerEvents="none" }
         end
         local info = { Label(title,20,gold,{textAlign="center",fontWeight="bold"}),
             Label(detail,13,ivory,{textAlign="center"}) }
@@ -782,17 +837,9 @@ local function FishingRoot()
 end
 
 local function CreateUI()
-    if screen == "fishing" or screen == "result" then
+    if screen == "fishing" or screen == "grip" or screen == "result" then
         root = FishingRoot()
         UI.SetRoot(root,true)
-        local sprite = root:FindById("fish-sprite")
-        if sprite then
-            sprite:Animate({keyframes={
-                [0]={translateY=UI.GetHeight()*.37,scale=.38,opacity=0},
-                [.75]={translateY=-9,scale=1.05,opacity=1},
-                [1]={translateY=0,scale=1,opacity=1},
-            },duration=.6,easing="easeOut"})
-        end
         lastHint,lastAction,rebuild = nil,nil,false
         return
     end
@@ -848,6 +895,7 @@ function Start()
     audioScene = Scene()
     fishingAudio = FishingAudio.New(audioScene:CreateChild("SFX"))
     SaveLoad.Load(player)
+    fishingAudio:SetVolume(player.volume, player.muted)
     lastWidth, lastHeight = UI.GetWidth(), UI.GetHeight()
     CreateUI()
     SubscribeToEvent("Update", "HandleUpdate")
@@ -865,25 +913,35 @@ local function UpdateMeter(id, value, tint)
     end
 end
 
-local danger = {255,99,73,255}
-local safe = {103,229,187,255}
 
 function HandleUpdate(eventType, eventData)
     local dt = math.min(.1, math.max(0,eventData:GetFloat("TimeStep")))
-    if screen == "fishing" then
+    if screen == "fishing" or screen == "grip" then
         local phase = session.phase
         session:Tick(dt)
         if phase == "waiting" and session.phase == "biting" then
             Vibrate("light")
         end
-        if session.phase == "result" then FinishFishing() end
+        if phase == "reeling" and session.phase == "grip" then
+            pointer, screen, rebuild = nil, "grip", true
+        elseif session.phase == "result" then
+            FinishFishing()
+        end
     end
     fishingAudio:Update(dt, screen, session)
-    if not rebuild and (screen == "fishing" or screen == "result") then
+    if not rebuild and (screen == "fishing" or screen == "grip" or screen == "result") then
         local view = root:FindById("angler-view")
         view.clock = (view.clock + dt) % 3600
-        view.lift = view.lift + dt
-        if screen == "fishing" then
+        if screen == "grip" then
+            local hint, action, tint = GripPrompt()
+            if hint ~= lastHint then
+                root:FindById("grip-hint"):SetText(hint)
+                root:FindById("grip-status"):SetText(GripStatus())
+                root:FindById("grip-action"):SetText(action)
+                root:FindById("grip-button"):SetStyle({backgroundColor=tint})
+                lastHint = hint
+            end
+        elseif screen == "fishing" then
             local hint,action = Hint()
             if hint ~= lastHint then
                 root:FindById("fishing-text"):SetText(hint)
