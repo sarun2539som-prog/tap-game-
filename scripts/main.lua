@@ -12,27 +12,26 @@ local PlayerState = require("PlayerState")
 local FishingSession = require("FishingSession")
 local SaveLoad = require("SaveLoad")
 local Weather = require("Weather")
+local Theme = require("ui/Theme")
+local Widgets = require("ui/Widgets")
 
-local C = {
-    bg = {26, 48, 74, 255}, water = {38, 88, 132, 255},
-    paper = {247, 243, 232, 255}, paper2 = {240, 235, 221, 255},
-    ink = {32, 40, 48, 255}, sub = {108, 118, 126, 255}, line = {206, 200, 182, 255},
-    accent = {214, 164, 52, 255}, accentDim = {168, 128, 40, 255},
-    green = {84, 150, 104, 255}, red = {196, 82, 68, 255},
-}
+-- 颜色与常量（来自 Theme）
+local C = Theme.C
+local RARITY_COLOR = Theme.RARITY_COLOR
+local MUTATION_COLOR = Theme.MUTATION_COLOR
+local INVENTORY_CAPACITY = Theme.INVENTORY_CAPACITY
+local ivory, gold, navy = Theme.ivory, Theme.gold, Theme.navy
+local danger, safe = Theme.danger, Theme.safe
 
-local RARITY_COLOR = {
-    common = {130, 140, 130, 255}, uncommon = {104, 160, 96, 255},
-    rare = {88, 140, 190, 255}, epic = {150, 96, 190, 255}, legendary = {214, 164, 52, 255},
-    mythic = CatchHighlight.mythic.accent, secret = {190, 60, 190, 255},
-}
-
-local MUTATION_COLOR = {
-    shiny = {120, 200, 220, 255}, giant = {220, 130, 60, 255},
-    golden = {230, 190, 40, 255}, mythic = {200, 80, 200, 255},
-}
-
-local INVENTORY_CAPACITY = 20
+-- UI 组件（来自 Widgets）
+local Label = Widgets.Label
+local Row = Widgets.Row
+local Button = Widgets.Button
+local FishThumb = Widgets.FishThumb
+local Slot = Widgets.Slot
+local CampButton = Widgets.CampButton
+local EquipCard = Widgets.EquipCard
+local Meter = Widgets.Meter
 
 local player = PlayerState.New()
 local session = FishingSession.New()
@@ -48,83 +47,7 @@ local lastHint, lastAction
 local lastGoals, firstReward = {}, 0
 local function NewAngler() return player:CaughtCount()==0 and not player:HasAchievement("first_catch") end
 
-local function Label(text, size, color, extra)
-    local props = {
-        text = text, fontSize = size or 12, fontColor = color or C.ink,
-        whiteSpace = "normal", wordBreak = "break-word", lineHeight = 1.5,
-        flexShrink = 0, minWidth = 0,
-    }
-    for key, value in pairs(extra or {}) do props[key] = value end
-    return UI.Label(props)
-end
-
-local function Row(children, gap, extra)
-    local props = { flexDirection = "row", alignItems = "center", gap = gap or 8, children = children }
-    for key, value in pairs(extra or {}) do props[key] = value end
-    return UI.Panel(props)
-end
-
 local audioScene, fishingAudio
-
-local function Button(text, id, action, ghost)
-    return UI.Button {
-        id = id, text = text, width = "100%", height = 46, flexShrink = 0,
-        fontSize = 12, fontWeight = "bold", letterSpacing = 2,
-        borderWidth = 1, borderColor = C.ink, borderRadius = 3,
-        backgroundColor = ghost and C.paper or C.ink,
-        textColor = ghost and C.ink or C.paper,
-        hoverBackgroundColor = ghost and C.paper2 or C.accent,
-        pressedBackgroundColor = ghost and C.paper or C.accentDim,
-        boxShadow = false, hoverBoxShadow = false, pressedBoxShadow = false,
-        backgroundGradient = false, hoverBackgroundGradient = false, pressedBackgroundGradient = false,
-        onClick = function(...)
-            action(...)
-            fishingAudio:Click()
-        end,
-    }
-end
-
--- 图鉴缩略图：用 FishPortraits 的 3D 低多边形模型绘制鱼
-local ThumbColors = {}
-local function ThumbColor(c, a)
-    local key = c * 256 + math.floor(a or 255)
-    if not ThumbColors[key] then
-        ThumbColors[key] = nvgRGBA(c >> 16, c >> 8 & 255, c & 255, key & 255)
-    end
-    return ThumbColors[key]
-end
-local FishThumb = UI.Widget:Extend("FishThumb")
-function FishThumb:Render(vg)
-    local l = self:GetAbsoluteLayout()
-    if l.w <= 0 or l.h <= 0 then return end
-    local m = FishPortraits.Project(self.fishId, self.mutation or "normal", 0)
-    if not m then return end
-    local locked = self.locked
-    nvgSave(vg)
-    nvgTranslate(vg, l.x + l.w / 2, l.y + l.h / 2)
-    local scale = math.min(l.w / 176, l.h / 104) * 0.92
-    nvgScale(vg, scale, scale)
-    nvgTranslate(vg, -80, -46)
-    local p = {}
-    function p.poly(c, ...)
-        local args = { ... }
-        if #args < 6 then return end
-        nvgBeginPath(vg)
-        nvgMoveTo(vg, args[1], args[2])
-        for i = 3, #args, 2 do nvgLineTo(vg, args[i], args[i + 1]) end
-        nvgClosePath(vg)
-        nvgFillColor(vg, ThumbColor(locked and 0x8a949e or c))
-        nvgFill(vg)
-    end
-    function p.oval(c, a, x, y, w, h)
-        nvgBeginPath(vg)
-        nvgEllipse(vg, x, y, w, h)
-        nvgFillColor(vg, ThumbColor(locked and 0x8a949e or c, a))
-        nvgFill(vg)
-    end
-    FishPortraits.Draw(p, m)
-    nvgRestore(vg)
-end
 
 local function Rod() return GameData.rodById[player.equippedRod] end
 local function LineDef() return GameData.lineById[player.equippedLine] end
@@ -400,38 +323,7 @@ local function ToggleVibration()
     SaveNow(); rebuild = true
 end
 
-local function EquipCard(def, owned, equipped, attrText, onAction)
-    local status = equipped and "使用中" or (owned and "已拥有" or (def.cost .. " 金币"))
-    local card = {
-        Row({ Label(def.name, 14, C.ink, { fontWeight = "bold" }),
-            Label(status, 10, equipped and C.accent or C.sub, { whiteSpace = "nowrap" }) }, 8),
-        Label(def.desc, 10.5, C.sub, {}),
-        Label(attrText, 10, C.sub, {}),
-    }
-    if not equipped then
-        card[#card + 1] = UI.Panel { width = "100%", marginTop = 4,
-            children = { Button(owned and "装 备" or "购 买", def.id, onAction, owned) } }
-    end
-    return UI.Panel { width = "100%", padding = 12, gap = 5,
-        backgroundColor = equipped and C.paper2 or C.paper, borderWidth = 1,
-        borderColor = equipped and C.accent or C.line, borderRadius = 3, children = card }
-end
-
 -- ===== 界面 =====
-
-local ivory, gold, navy = {255,250,226,255}, {255,193,87,255}, {9,38,53,232}
-
-local function Slot(node)
-    return UI.Panel {flexGrow=1, flexBasis=0, minWidth=0, children={node}}
-end
-
-local function CampButton(text,id,action,primary)
-    local b = Button(text,id,action,true)
-    b:SetStyle({borderRadius=12,borderWidth=1,borderColor=primary and gold or {98,154,157,160},
-        backgroundColor=primary and gold or {27,70,84,255},textColor=primary and C.ink or ivory,
-        fontSize=primary and 16 or 14,letterSpacing=1})
-    return b
-end
 
 local function Home()
     local camp = FishingSession.New({camp=true, location=GameData.locationById.lake,
@@ -878,15 +770,6 @@ local function Touch(props)
     return UI.Panel(props)
 end
 
-local function Meter(id, title, tint)
-    return Row({
-        Label(title,12,ivory,{width=44}),
-        UI.Panel {height=8,flexGrow=1,backgroundColor={255,255,255,58},borderRadius=4,children={
-            UI.Panel {id=id,height=8,width="0%",backgroundColor=tint,borderRadius=4},
-        }},
-    }, 8, {pointerEvents="none"})
-end
-
 -- 用按钮本身的布局定位手势示意，避免屏幕比例改变时偏离触点。
 local Coach = UI.Widget:Extend("LakeCoach")
 function Coach:Render(vg)
@@ -987,9 +870,6 @@ local function BaitPicker()
     children[#children+1] = Button("返回钓点","cancel-bait",function() screen,rebuild="fishing",true end,true)
     return UI.Panel {width="100%",minHeight=554,flexShrink=0,gap=8,children=children}
 end
-
-local danger = {255,99,73,255}
-local safe = {103,229,187,255}
 
 local function GripPrompt()
     local g = session.grip
@@ -1255,6 +1135,7 @@ function Start()
     })
     audioScene = Scene()
     fishingAudio = FishingAudio.New(audioScene:CreateChild("SFX"))
+    Widgets.clickSound = function() fishingAudio:Click() end
     local loaded = SaveLoad.Load(player)
     if not loaded or (NewAngler() and not player.seenTutorial) then BeginFishing("lake") end
     fishingAudio:SetVolume(player.volume, player.muted)
