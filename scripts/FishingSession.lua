@@ -1,5 +1,5 @@
 -- 纯 Lua：单局钓鱼规则。无引擎、UI、广告或存档依赖，可独立单元测试。
--- 状态机：idle -> casting -> waiting -> biting -> reeling -> result。
+-- 状态机：idle -> charging -> casting -> waiting -> biting -> reeling -> grip -> [jump] -> result。
 -- 钓竿/鱼线/鱼钩/浮标/鱼饵/天气共同影响数值；鱼有随机重量；支持限时鱼。
 local GameData = require("GameData")
 
@@ -7,12 +7,12 @@ local Session = {}
 Session.__index = Session
 
 local PHASE = {
-    idle = "idle", casting = "casting", waiting = "waiting",
-    biting = "biting", reeling = "reeling", result = "result",
+    idle = "idle", charging = "charging", casting = "casting", waiting = "waiting",
+    biting = "biting", reeling = "reeling", grip = "grip", jump = "jump", result = "result",
 }
 
 local CAST_DURATION = 1.0
-local BASE_BITE_WINDOW = 1.2
+local BASE_BITE_WINDOW = 1.65
 local BASE_TENSION = 5
 
 --- @param config table { rod, line, hook, float, bait, location, weather, eventFish?, random? }
@@ -39,100 +39,128 @@ function Session:Reset()
     self.castTimer = 0
     self.waitTimer = 0
     self.biteTimer = 0
-    self.bobber = 0.5
-    self.bobberDir = 1
-    self.zone = 0.5
-    self.stamina = 0
-    self.tension = 0
-    self.struggleTimer = 0
-    self.result = nil
+    self.aim, self.power, self.distance = 0, 0, 0
+    self.shoal = self.config.shoal or 0.4
+    self.fishX, self.rodX, self.turn = 0, 0, 0
+    self.holding, self.straining = false, false
+    self.elapsed, self.slack, self.surge = 0, 0, 0
+    self.stamina, self.tension = 0, 0
+    self.result, self.grip = nil, nil
 end
 
-function Session:Start()
-    if self.phase ~= PHASE.idle and self.phase ~= PHASE.result then
-        return false
+local function clamp(x, a, b) return math.min(b, math.max(a, x)) end
+
+function Session:Aim(value)
+    if self.phase == PHASE.idle or self.phase == PHASE.charging then
+        self.aim = clamp(value, -1, 1)
     end
-    self.phase = PHASE.casting
-    self.castTimer = CAST_DURATION
-    self.fish = nil
-    self.weight = 0
-    self.caughtValue = 0
-    self.mutation = "normal"
-    self.result = nil
+end
+
+function Session:Charge()
+    if self.phase ~= PHASE.idle then return false end
+    self.phase, self.power = PHASE.charging, 0
     return true
 end
 
+function Session:CancelInput()
+    self.holding = false
+    if self.phase == PHASE.charging then
+        self.phase, self.power = PHASE.idle, 0
+    end
+end
+
+function Session:Cast()
+    if self.phase ~= PHASE.charging then return false end
+    self.phase, self.castTimer = PHASE.casting, CAST_DURATION
+    self.distance = math.floor(5 + self.power * 25 + 0.5)
+    return true
+end
+
+function Session:_wait()
+    self.phase = PHASE.waiting
+    self.waitTimer = self:_waitTime()
+    self.waitDuration = self.waitTimer
+    self.fish = self:_pickFish()
+end
+
 function Session:Tick(dt)
-    if self.phase == PHASE.casting then
+    if self.phase == PHASE.charging then
+        self.power = math.min(1, self.power + dt / 1.15)
+    elseif self.phase == PHASE.casting then
         self.castTimer = self.castTimer - dt
-        if self.castTimer <= 0 then
-            self.phase = PHASE.waiting
-            self.waitTimer = self:_waitTime()
-            self.fish = self:_pickFish()
-        end
+        if self.castTimer <= 0 then self:_wait() end
     elseif self.phase == PHASE.waiting then
         self.waitTimer = self.waitTimer - dt
         if self.waitTimer <= 0 then
-            self.phase = PHASE.biting
-            self.biteTimer = self:_biteWindow()
+            self.phase, self.biteTimer = PHASE.biting, self:_biteWindow()
         end
     elseif self.phase == PHASE.biting then
         self.biteTimer = self.biteTimer - dt
-        if self.biteTimer <= 0 then
-            self.phase = PHASE.waiting
-            self.waitTimer = self:_waitTime()
-            self.fish = self:_pickFish()
-        end
+        if self.biteTimer <= 0 then self:_wait() end
+    elseif self.phase == PHASE.grip then
+        self:_tickGrip(dt)
+    elseif self.phase == PHASE.jump then
+        self.grip.flight = self.grip.flight + dt
+        if self.grip.flight >= 1.05 then self:_finish("slipped") end
     elseif self.phase == PHASE.reeling then
-        self:_tickReeling(dt)
+        -- 分步积分，避免低帧率下跳过冲刺或断线判定。
+        while dt > 0 and self.phase == PHASE.reeling do
+            local step = math.min(dt, 1/60)
+            self:_tickReeling(step)
+            dt = dt - step
+        end
     end
 end
 
 function Session:Hook()
     if self.phase ~= PHASE.biting then return false end
-    self.phase = PHASE.reeling
-    self.bobber = 0.5
-    self.bobberDir = 1
-    self.zone = self:_rand(0.15, 0.85)
-    self.stamina = self.fish.stamina
-    self.tension = 0
+    self.phase, self.stamina, self.tension = PHASE.reeling, self.fish.stamina, 0.34
     self.struggleTimer = self.fish.struggle
+    self.direction = self:_rand(0, 1) < 0.5 and -1 or 1
     return true
 end
 
-function Session:Reel()
-    if self.phase ~= PHASE.reeling then return false end
-    local half = self:_zoneHalf()
-    if math.abs(self.bobber - self.zone) <= half then
-        self.stamina = self.stamina - 1
-        self.zone = self:_rand(0.15, 0.85)
-        if self.stamina <= 0 then
-            self:_finish("caught")
-        end
-    else
-        self.tension = self.tension + 1
-        if self.tension >= self:_tensionMax() then
-            self:_finish("line_broke")
-        end
-    end
-    return true
+-- 左右拖动使竿尖跟随鱼影。松手放线，短时间内不丢失进度。
+function Session:Pull(holding, x)
+    if self.phase ~= PHASE.reeling then return end
+    self.holding = holding
+    if x then self.rodX = clamp(x, -1, 1) end
+end
+
+function Session:SafeLimit()
+    local bonus = self.config.rod and self.config.rod.zoneBonus or 0
+    return math.min(0.90, 0.74 + bonus * 0.16)
 end
 
 function Session:_tickReeling(dt)
-    local speedReduce = self.config.rod and self.config.rod.speedReduce or 0
-    local speed = self.fish.speed * (1 - speedReduce)
-    self.bobber = self.bobber + self.bobberDir * speed * dt
-    if self.bobber >= 1.0 then
-        self.bobber = 1.0
-        self.bobberDir = -1
-    elseif self.bobber <= 0.0 then
-        self.bobber = 0.0
-        self.bobberDir = 1
-    end
+    local fish = self.fish
+    self.elapsed = self.elapsed + dt
+    if self.holding then self.turn = self.turn + dt * 9 end
     self.struggleTimer = self.struggleTimer - dt
     if self.struggleTimer <= 0 then
-        self.zone = self:_rand(0.15, 0.85)
-        self.struggleTimer = self.fish.struggle
+        self.struggleTimer = fish.struggle
+        self.direction = -self.direction
+        self.surge = math.min(0.55, fish.struggle * 0.55)
+    end
+    self.surge = math.max(0, self.surge - dt)
+    local sprint = self.surge > 0
+    local speed = fish.speed * (1 - (self.config.rod and self.config.rod.speedReduce or 0))
+    self.fishX = clamp(self.fishX + dt * self.direction * speed * (sprint and 2.4 or 1.35), -1, 1)
+    if math.abs(self.fishX) >= 1 then self.direction = -self.direction end
+    local errorX = math.abs(self.fishX - self.rodX)
+    local aligned = errorX <= self:TrackingRange()
+    local load = (0.16 + speed * 0.12 + math.min(errorX, 1) * 0.15
+        + (sprint and 0.36 or 0)) * BASE_TENSION / self:_tensionMax()
+    self.tension = math.max(0, self.tension + dt * (self.holding and load or -0.57))
+    self.straining = self.tension > self:SafeLimit()
+    self.slack = self.tension < 0.06 and self.slack + dt or 0
+    if self.tension >= 1 then
+        self:_finish("line_broke")
+    elseif self.slack > 2.0 then
+        self:_finish("escaped")
+    elseif self.holding and not self.straining and self.tension >= 0.06 then
+        self.stamina = math.max(0, self.stamina - dt * (aligned and 2.35 or 0.85))
+        if self.stamina <= 0 then self:_surface() end
     end
 end
 
@@ -170,7 +198,9 @@ end
 function Session:_waitTime()
     local baitReduce = self.config.bait and self.config.bait.waitReduce or 0
     local weatherReduce = self.config.weather and self.config.weather.waitReduce or 0
-    return self:_rand(2.5, 5.5) * (1 - baitReduce - weatherReduce)
+    -- 抛向活跃水域能缩短等待，深水和浅水都保留完整鱼池。
+    local shoal = math.abs(self.aim - self.shoal) < 0.28 and self.power > 0.48
+    return self:_rand(2.5, 5.5) * (1 - baitReduce - weatherReduce) * (shoal and 0.72 or 1)
 end
 
 function Session:_biteWindow()
@@ -178,10 +208,10 @@ function Session:_biteWindow()
     return BASE_BITE_WINDOW + biteBonus
 end
 
-function Session:_zoneHalf()
+function Session:TrackingRange()
     local zoneSize = self.fish.zoneSize
     local bonus = self.config.rod and self.config.rod.zoneBonus or 0
-    return zoneSize * (1 + bonus) / 2
+    return zoneSize * (1 + bonus) + 0.14
 end
 
 function Session:_tensionMax()
@@ -190,20 +220,72 @@ function Session:_tensionMax()
     return rodMax + lineBonus
 end
 
-function Session:_finish(reason)
-    self.phase = PHASE.result
-    self.result = reason
-    if reason == "caught" then
-        self.mutation = self:_rollMutation()
-        local mutation = GameData.mutationById[self.mutation]
-        local raw = self:_rand(self.fish.weightMin, self.fish.weightMax)
-        if mutation then raw = raw * mutation.weightMult end
-        self.weight = math.floor(raw * 100 + 0.5) / 100
-        local weightBase = (self.fish.weightMin + self.fish.weightMax) / 2
-        local value = self.fish.value * self.weight / weightBase
-        if mutation then value = value * mutation.valueMult end
-        self.caughtValue = math.max(1, math.floor(value + 0.5))
+-- 先生成本次渔获的实际售价。只有稳住后才能结算，失败时不能重掷价值。
+function Session:_surface()
+    self.holding = false
+    self.mutation = self:_rollMutation()
+    local mutation = GameData.mutationById[self.mutation]
+    local raw = self:_rand(self.fish.weightMin, self.fish.weightMax)
+    if mutation then raw = raw * mutation.weightMult end
+    self.weight = math.floor(raw * 100 + 0.5) / 100
+    local weightBase = (self.fish.weightMin + self.fish.weightMax) / 2
+    local value = self.fish.value * self.weight / weightBase
+    if mutation then value = value * mutation.valueMult end
+    self.caughtValue = math.max(1, math.floor(value + 0.5))
+
+    local rank = clamp(math.log(1 + self.caughtValue / 25) / math.log(121), 0, 1)
+    self.phase = PHASE.grip
+    self.grip = {
+        hits = 0, misses = 0, maxMisses = 3,
+        required = self.caughtValue >= 600 and 4 or self.caughtValue >= 80 and 3 or 2,
+        width = 0.36 - 0.20 * rank, speed = 0.55 + 0.47 * rank,
+        cursor = 0, target = self:_rand(0.44, 0.73), direction = 1,
+        pause = 0.72, age = 0,
+    }
+end
+
+function Session:InTarget()
+    local g = self.grip
+    return self.phase == PHASE.grip and g.pause <= 0
+        and math.abs(g.cursor - g.target) <= g.width / 2
+end
+
+-- 每次横扫只有一次机会。停顿期的重复点击不会多算成功或失败。
+function Session:Grip()
+    local g = self.grip
+    if self.phase ~= PHASE.grip or g.pause > 0 then return nil end
+    local hit = self:InTarget()
+    if hit then g.hits = g.hits + 1 else g.misses = g.misses + 1 end
+    g.feedback = hit and "hit" or "miss"
+    g.pause = 0.38
+    return hit
+end
+
+function Session:_tickGrip(dt)
+    local g = self.grip
+    g.age = g.age + dt
+    if g.pause > 0 then
+        g.pause = math.max(0, g.pause - dt)
+        if g.pause > 0 or not g.feedback then return end
+        if g.hits >= g.required then
+            self:_finish("caught")
+        elseif g.misses >= g.maxMisses then
+            self.phase, g.flight = PHASE.jump, 0
+        else
+            g.direction = -g.direction
+            g.cursor = g.direction == 1 and 0 or 1
+            g.target = g.direction == 1 and self:_rand(0.46, 0.75) or self:_rand(0.25, 0.54)
+            g.feedback = nil
+        end
+        return
     end
+    g.cursor = clamp(g.cursor + g.direction * g.speed * dt, 0, 1)
+    if (g.direction == 1 and g.cursor == 1) or (g.direction == -1 and g.cursor == 0) then self:Grip() end
+end
+
+function Session:_finish(reason)
+    self.phase, self.result = PHASE.result, reason
+    self.holding = false
 end
 
 --- 捕获时按运气 roll 变异（从高稀有到低稀有判断）
