@@ -30,6 +30,7 @@ function PlayerState.New()
     self.bestMutation = {} -- fishId -> 最高变异 id
     self.inventory = {}
     self.aquarium = {}
+    self.catchPosters = {} -- fishId -> data from the first successful catch
     self.collectionRewards = {} -- locationId -> true（已领取集齐奖励）
     self.unlockedAchievements = {}
     self.seenTutorial = false

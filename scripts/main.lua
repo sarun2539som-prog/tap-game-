@@ -2,6 +2,7 @@
 -- PlayerState 承载进度，SaveLoad/Weather 提供存档、天气。
 local UI = require("urhox-libs/UI")
 local AnglerView = require("AnglerView")
+local CatchHighlight = require("CatchHighlight")
 local FishingAudio = require("FishingAudio")
 local GripMeter = require("GripMeter")
 local FishPortraits = require("FishPortraits")
@@ -22,7 +23,7 @@ local C = {
 local RARITY_COLOR = {
     common = {130, 140, 130, 255}, uncommon = {104, 160, 96, 255},
     rare = {88, 140, 190, 255}, epic = {150, 96, 190, 255}, legendary = {214, 164, 52, 255},
-    mythic = {214, 90, 60, 255}, secret = {190, 60, 190, 255},
+    mythic = CatchHighlight.mythic.accent, secret = {190, 60, 190, 255},
 }
 
 local MUTATION_COLOR = {
@@ -38,6 +39,7 @@ local root = nil
 local screen = "home"
 local shopTab = "rod"
 local lastAchievements = {}
+local catchPoster, newWeightRecord
 local toast = nil
 local rebuild = false
 local lastWidth, lastHeight = 0, 0
@@ -270,11 +272,21 @@ local function LeaveFishing()
 end
 
 local function FinishFishing()
-    pointer = nil
+    pointer, catchPoster, newWeightRecord = nil, nil, false
     screen, rebuild = "result", true
     lastAchievements = {}
     if session.result ~= "caught" then return end
     local fish = session.fish
+    local previousWeight = player:GetMaxWeight(fish.id)
+    newWeightRecord = previousWeight > 0 and session.weight > previousWeight
+    if CatchHighlight[fish.rarity] and GameData.fishById[fish.id] and not player:HasCaught(fish.id) then
+        catchPoster = {
+            fishId = fish.id, mutation = session.mutation, locationId = session.config.location.id,
+            weight = session.weight, value = session.caughtValue, hour = session.config.hour,
+            poseAim = session.aim, weatherId = session.config.weather.id,
+        }
+        player.catchPosters[fish.id] = catchPoster
+    end
     if GameData.fishById[fish.id] then player:RecordCaught(fish.id) end
     if fish.rarity == "legendary" or fish.rarity == "mythic" or fish.rarity == "secret" then
         player.caughtLegendary = true
@@ -582,6 +594,11 @@ local function Collection()
                     }
                     if mutName then
                         cardChildren[#cardChildren + 1] = Label(mutName, 9, MUTATION_COLOR[mutation], { textAlign = "center", whiteSpace = "nowrap" })
+                    end
+                    if player.catchPosters[fish.id] then
+                        cardChildren[#cardChildren + 1] = Button("首钓海报", "poster-" .. fish.id, function()
+                            catchPoster, screen, rebuild = player.catchPosters[fish.id], "catch-poster", true
+                        end, true)
                     end
                 else
                     cardChildren = {
@@ -895,13 +912,83 @@ local function GripOverlay()
     }
 end
 
+local function CoinText(value)
+    local digits = tostring(math.floor(value))
+    return (digits:reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", "")) .. " 金币"
+end
+
+local function PosterAmount()
+    local reveal = math.max(0, math.min(1, (session.resultTime-.15)/.42))
+    return CoinText(catchPoster.value * (1-(1-reveal)^3))
+end
+
+local function CatchPosterRoot(live)
+    local entry = catchPoster
+    local fish = GameData.fishById[entry.fishId]
+    local location = GameData.locationById[entry.locationId]
+    local theme = CatchHighlight[fish.rarity]
+    local mutation = GameData.mutationById[entry.mutation]
+    local name = (mutation and mutation.name .. " " or "") .. fish.name
+    local weather = GameData.weathers[1]
+    for _, candidate in ipairs(GameData.weathers) do
+        if candidate.id == entry.weatherId then weather = candidate; break end
+    end
+    local pose = {
+        config = {location=location, hour=entry.hour or 7, weather=weather},
+        grip = {highlight=theme}, fish=fish, mutation=entry.mutation,
+        aim=entry.poseAim or 0,
+    }
+    local dark = fish.rarity == "mythic" and {30, 9, 19, 248} or {35, 22, 13, 248}
+    local actions
+    if live then
+        actions = Row({
+            UI.Panel {flexGrow=1,flexBasis=0,children={Button("查看图鉴","catch-collection",GoCollection,true)}},
+            UI.Panel {flexGrow=1,flexBasis=0,children={Button("再钓一竿","again-button",function()
+                BeginFishing(location.id)
+            end)}},
+        })
+    else
+        actions = Button("返回图鉴","poster-back",GoCollection,true)
+    end
+    return UI.Panel {id="catch-poster",width="100%",height="100%",backgroundColor=dark,children={
+        AnglerView(pose,true),
+        UI.SafeAreaView {width="100%",height="100%",paddingHorizontal=16,paddingVertical=13,
+            nativeMenuInset=true,alignItems="center",justifyContent="space-between",children={
+                UI.Panel {width="100%",maxWidth=460,backgroundColor=dark,borderRadius=12,paddingHorizontal=13,paddingVertical=7,children={
+                    Row({
+                        Label(GameData.rarityLabel[fish.rarity],27,theme.accent,{width=104,fontWeight="bold"}),
+                        Label("首次捕获",12,ivory,{width=78,textAlign="right"}),
+                    }, 10, {width="100%",justifyContent="space-between"}),
+                }},
+                UI.Panel {width="100%",maxWidth=460,padding=13,gap=7,backgroundColor=dark,borderRadius=16,
+                    borderWidth=1,borderColor=theme.accent,children={
+                    Label(name,25,ivory,{fontWeight="bold"}),
+                    Row({
+                        UI.Panel {flexGrow=1,flexBasis=0,children={
+                            Label(location.name,13,ivory),
+                            Label(string.format("%.2f 斤",entry.weight),17,ivory,{fontWeight="bold"}),
+                        }},
+                        UI.Panel {width=156,children={
+                            Label("估值",12,ivory,{width="100%",textAlign="right"}),
+                            Label(live and PosterAmount() or CoinText(entry.value),23,theme.accent,
+                                {id="poster-value",width="100%",textAlign="right",fontWeight="bold"}),
+                        }},
+                    },8,{width="100%"}),
+                    actions,
+                    live and Label("首钓海报已收录至图鉴",11,ivory) or nil,
+                }},
+            }},
+    }}
+end
+
 local function FishingRoot()
     local children = { AnglerView(session) }
     if screen == "fishing" then
         children[2] = Touch {id="water-touch",position="absolute",left=0,right=0,top=0,bottom=0}
         children[3] = FishingOverlay()
     elseif screen == "grip" then
-        children[2] = GripOverlay()
+        local g = session.grip
+        if not g.highlight or g.age >= g.highlight.duration then children[2] = GripOverlay() end
     else
         local fish = session.fish
         local caught = session.result == "caught"
@@ -915,17 +1002,22 @@ local function FishingRoot()
             detail = session.weight .. " 斤  ·  " .. session.caughtValue .. " 金币  ·  已收入背包"
         end
         local info = {}
+        local theme = caught and CatchHighlight[fish.rarity]
+        local resultAccent = theme and theme.accent or gold
         if caught and FishTier(fish) >= 3 then
             local r = fish.rarity
-            local slogan = r == "secret" and "秘藏巨物！" or (r == "mythic" and "神话降临！" or "传说上钩！")
-            info[#info + 1] = Label(slogan, 30, gold, { textAlign = "center", fontWeight = "bold" })
+            local slogan = theme and theme.caption or "秘藏巨物！"
+            info[#info + 1] = Label(slogan, 30, resultAccent, { textAlign = "center", fontWeight = "bold" })
         end
-        info[#info + 1] = Label(title, caught and FishTier(fish) >= 3 and 24 or 20, gold, { textAlign = "center", fontWeight = "bold" })
+        info[#info + 1] = Label(title, caught and FishTier(fish) >= 3 and 24 or 20, resultAccent, { textAlign = "center", fontWeight = "bold" })
         info[#info + 1] = Label(detail, 13, ivory, { textAlign = "center" })
         if #lastAchievements>0 then
             local names = {}
             for _,ach in ipairs(lastAchievements) do names[#names+1]=ach.name end
             info[#info+1] = Label("成就 · " .. table.concat(names,"、"),12,gold,{textAlign="center"})
+        end
+        if theme and newWeightRecord then
+            info[#info+1] = Label("新重量纪录",13,resultAccent,{textAlign="center",fontWeight="bold"})
         end
         info[#info+1] = Row({
             UI.Panel {flexGrow=1,flexBasis=0,children={Button("去卖鱼","inventory-button",GoInventory,true)}},
@@ -943,6 +1035,12 @@ local function FishingRoot()
 end
 
 local function CreateUI()
+    if screen == "catch-poster" or (screen == "result" and catchPoster) then
+        root = CatchPosterRoot(screen == "result")
+        UI.SetRoot(root,true)
+        rebuild = false
+        return
+    end
     if screen == "fishing" or screen == "grip" or screen == "result" then
         root = FishingRoot()
         UI.SetRoot(root,true)
@@ -1024,7 +1122,10 @@ function HandleUpdate(eventType, eventData)
     local dt = math.min(.1, math.max(0,eventData:GetFloat("TimeStep")))
     if screen == "fishing" or screen == "grip" then
         local phase = session.phase
+        local g = session.grip
+        local showingLift = phase == "grip" and g.highlight and g.age < g.highlight.duration
         session:Tick(dt)
+        if showingLift and g.age >= g.highlight.duration then rebuild = true end
         if phase == "waiting" and session.phase == "biting" then
             if FishTier(session.fish) >= 3 then VibrateBig() else Vibrate("light") end
         end
@@ -1034,11 +1135,14 @@ function HandleUpdate(eventType, eventData)
             FinishFishing()
         end
     end
+    if screen == "result" then session.resultTime = session.resultTime + dt end
     fishingAudio:Update(dt, screen, session)
     if not rebuild and (screen == "fishing" or screen == "grip" or screen == "result") then
         local view = root:FindById("angler-view")
         view.clock = (view.clock + dt) % 3600
-        if screen == "grip" then
+        if screen == "result" and catchPoster then
+            if session.resultTime <= .57 + dt then root:FindById("poster-value"):SetText(PosterAmount()) end
+        elseif screen == "grip" and root:FindById("grip-meter") then
             local hint, action, tint = GripPrompt()
             if hint ~= lastHint then
                 root:FindById("grip-hint"):SetText(hint)

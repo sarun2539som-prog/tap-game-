@@ -2,6 +2,7 @@
 -- 状态机：idle -> charging -> casting -> waiting -> biting -> reeling -> grip -> [jump] -> result。
 -- 钓竿/鱼线/鱼钩/浮标/鱼饵/天气共同影响数值；鱼有随机重量；支持限时鱼。
 local GameData = require("GameData")
+local CatchHighlight = require("CatchHighlight")
 
 local Session = {}
 Session.__index = Session
@@ -31,6 +32,7 @@ function Session:SetConfig(config)
 end
 
 function Session:Reset()
+    self.resultTime = 0
     self.phase = PHASE.idle
     self.fish = nil
     self.weight = 0
@@ -237,13 +239,15 @@ function Session:_surface()
     self.caughtValue = math.max(1, math.floor(value + 0.5))
 
     local rank = clamp(math.log(1 + self.caughtValue / 25) / math.log(121), 0, 1)
+    local highlight = CatchHighlight[self.fish.rarity]
     self.phase = PHASE.grip
     self.grip = {
+        highlight = highlight,
         hits = 0, misses = 0, maxMisses = 3,
         required = self.caughtValue >= 600 and 4 or self.caughtValue >= 80 and 3 or 2,
         width = 0.36 - 0.20 * rank, speed = 0.55 + 0.47 * rank,
         cursor = 0, target = self:_rand(0.44, 0.73), direction = 1,
-        pause = 0.72, age = 0,
+        pause = highlight and highlight.duration or .72, age = 0,
     }
 end
 

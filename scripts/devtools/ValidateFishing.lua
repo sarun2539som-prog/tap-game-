@@ -399,11 +399,11 @@ V.atFrame(85,function()
 end)
 
 local entered,hooked,holding,secured = false,false,false,false
-for frame=90,600,3 do
+for frame=90,645,3 do
     V.atFrame(frame,function()
         if entered then return end
         if Find("again-button") then entered=true; return end
-        if game.phase=="grip" then
+        if game.phase=="grip" and Find("grip-button") then
             if not secured then
                 V.assert(Find("grip-meter") ~= nil and not Find("again-button"),"先稳鱼，再入包")
                 secured = true
@@ -424,11 +424,12 @@ for frame=90,600,3 do
         end
     end)
 end
-V.atFrame(610,function()
+V.atFrame(650,function()
     V.assert(hooked,"上滑手势进入遛鱼")
-    V.assert(entered and secured and game.result=="caught","交互链路成功钓到鱼")
+    V.assert((entered or Find("again-button")) and secured and game.result=="caught",
+        "交互链路成功钓到鱼，实际结果：" .. tostring(game.result))
     V.assert(Find("angler-view")~=nil and Find("inventory-button")~=nil,"举鱼展示和背包入口")
 end)
-V.atFrame(615,function() Click("inventory-button") end)
-V.atFrame(625,function() V.assert(Find("back-home")~=nil,"进入背包界面") end)
-V.atFrame(640,function() V.finish() end)
+V.atFrame(658,function() Click("inventory-button") end)
+V.atFrame(673,function() V.assert(Find("back-home")~=nil,"进入背包界面") end)
+V.atFrame(688,function() V.finish() end)
