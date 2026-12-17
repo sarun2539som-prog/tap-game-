@@ -5,6 +5,7 @@ local UI = require("urhox-libs/UI")
 local FishPortraits = require("FishPortraits")
 local Theme = require("ui/Theme")
 local C = Theme.C
+local RARITY_COLOR = Theme.RARITY_COLOR
 
 local Widgets = {}
 
@@ -60,6 +61,12 @@ function FishThumb:Render(vg)
     local m = FishPortraits.Project(self.fishId, self.mutation or "normal", 0)
     if not m then return end
     local locked = self.locked
+    -- 未发现：用稀有度颜色的半透明剪影，保留形状又看得见颜色区分；无稀有度时用灰色。
+    local lockedCol
+    if locked and self.rarity and RARITY_COLOR[self.rarity] then
+        local rc = RARITY_COLOR[self.rarity]
+        lockedCol = rc[1] * 65536 + rc[2] * 256 + rc[3]
+    end
     nvgSave(vg)
     nvgTranslate(vg, l.x + l.w / 2, l.y + l.h / 2)
     local scale = math.min(l.w / 176, l.h / 104) * 0.92
@@ -73,13 +80,13 @@ function FishThumb:Render(vg)
         nvgMoveTo(vg, args[1], args[2])
         for i = 3, #args, 2 do nvgLineTo(vg, args[i], args[i + 1]) end
         nvgClosePath(vg)
-        nvgFillColor(vg, ThumbColor(locked and 0x8a949e or c))
+        nvgFillColor(vg, ThumbColor(locked and (lockedCol or 0x8a949e) or c, locked and 150 or 255))
         nvgFill(vg)
     end
     function p.oval(c, a, x, y, w, h)
         nvgBeginPath(vg)
         nvgEllipse(vg, x, y, w, h)
-        nvgFillColor(vg, ThumbColor(locked and 0x8a949e or c, a))
+        nvgFillColor(vg, ThumbColor(locked and (lockedCol or 0x8a949e) or c, locked and 150 or a))
         nvgFill(vg)
     end
     FishPortraits.Draw(p, m)
