@@ -7,6 +7,7 @@ local SAVE_FILE = "save.json"
 -- 需要持久化的字段（不含方法，全部可 JSON 序列化）
 local FIELDS = {
     "coins", "totalEarned",
+    "koiSeen", "koiWon", "visitedRiver", "goalRewards", "rodCredit",
     "ownedRods", "ownedLines", "ownedHooks", "ownedFloats",
     "equippedRod", "equippedLine", "equippedHook", "equippedFloat", "equippedBait",
     "baitCount", "rodEnhance", "selectedLocation", "unlockedLocations", "locationMode",

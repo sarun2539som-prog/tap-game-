@@ -34,6 +34,8 @@ function PlayerState.New()
     self.collectionRewards = {} -- locationId -> true（已领取集齐奖励）
     self.unlockedAchievements = {}
     self.seenTutorial = false
+    self.koiSeen, self.koiWon, self.visitedRiver = false, false, false
+    self.goalRewards, self.rodCredit = {}, 0
     self.vibration = true
     self.volume = 100
     self.muted = false
@@ -95,14 +97,15 @@ function PlayerState:GetRodEnhance(id) return self.rodEnhance[id] or 0 end
 function PlayerState:EnhanceCost(id)
     local level = self:GetRodEnhance(id)
     if level >= GameData.maxEnhance then return nil end
-    return GameData.enhanceCost(level)
+    return math.max(0, GameData.enhanceCost(level) - self.rodCredit)
 end
 function PlayerState:EnhanceRod(id)
     local rod = GameData.rodById[id]
     if not rod or not self:OwnsRod(id) then return false end
     local level = self:GetRodEnhance(id)
     if level >= GameData.maxEnhance then return false end
-    if not self:Spend(GameData.enhanceCost(level)) then return false end
+    if not self:Spend(self:EnhanceCost(id)) then return false end
+    self.rodCredit = 0
     self.rodEnhance[id] = level + 1
     return true
 end
@@ -163,6 +166,22 @@ function PlayerState:CaughtCount()
     return count
 end
 function PlayerState:TotalFish() return #GameData.fish end
+
+-- 生涯奖励按存档只结算一次，不改变玩家当前选择的饵或竿。
+function PlayerState:CheckLakeGoals()
+    local earned = {}
+    if self:CaughtCount() >= 3 and not self.goalRewards.species then
+        self.goalRewards.species = true
+        self.baitCount.bread = self:BaitAmount("bread") + 2
+        earned[#earned+1] = "集齐三种鱼 · 面包饵 +2"
+    end
+    if self.maxWeightEver >= 5 and not self.goalRewards.weight then
+        self.goalRewards.weight = true
+        self.rodCredit = 50
+        earned[#earned+1] = "大鱼上岸 · 强化券 50 金币"
+    end
+    return earned
+end
 
 -- 图鉴集齐奖励
 function PlayerState:LocationCaughtCount(locationId)

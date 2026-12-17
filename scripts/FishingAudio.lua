@@ -6,7 +6,7 @@ FishingAudio.__index = FishingAudio
 local levels = {
     shore = 0.067, reel = 0.101, click = 0.24,
     cast = 0.155, splash = 0.26, bite = 0.275, catch = 0.48,
-    bigcatch = 0.5, tense = 0.30,
+    bigcatch = .5, tense = .30, dawn = .095, reward = .15,
 }
 
 function FishingAudio.New(node)
@@ -28,7 +28,7 @@ function FishingAudio:SetVolume(percent, muted)
     local factor = muted and 0 or math.max(0, math.min(100, tonumber(percent) or 100)) / 100
     for name, channel in pairs(self.channels) do
         channel.level = levels[name] * factor
-        local loop = name == "shore" or name == "reel"
+        local loop = name == "shore" or name == "reel" or name == "tense"
         channel.source.gain = channel.level * (loop and channel.volume or 1)
     end
 end
@@ -79,6 +79,10 @@ function FishingAudio:Update(dt, screen, session)
         local ch = channels[event] or channels.bigcatch
         if ch then ch.source:Play(ch.sound, 0, ch.level * .48) end
         event = nil
+    elseif phase == "idle" and session.lesson and not self.playedDawn then
+        self.playedDawn, event = true, "dawn"
+    elseif phase == "result" and session.lesson and session.result == "caught" then
+        event = "reward"
     elseif phase == "casting" then
         event = "cast"
     elseif phase == "waiting" and self.phase == "casting" then

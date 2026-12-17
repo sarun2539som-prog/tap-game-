@@ -313,6 +313,31 @@ local function rod(b,s,t,h,x,y,haul)
     hands(b,h,hx-22,hy,-1,false)
 end
 
+local function sparkle(b,x,y,r)
+    b.poly(0xFFF3A8,x-r,y,x-r*.24,y-r*.22,x,y-r*1.5,x+r*.24,y-r*.22,
+        x+r,y,x+r*.2,y+r*.25,x,y+1.5*r,x-r*.2,y+r*.25)
+end
+
+-- 俯视锦鲤。水下尾鳍与胸鳍独立摆动，金色水圈表示实际有效落点。
+local function koi(b,x,y,t,dir)
+    local tail = x-dir*32
+    local wave = sin(t*6)*6
+    b.oval(0x073A44,75,x,y+7,35,10)
+    b.oval(0xFFE17B,45,x,y,49,18)
+    b.poly(0xE49727,tail+dir*6,y,tail-dir*13,y+wave-10,tail-dir*9,y+wave,tail-dir*13,y+wave+10)
+    for _,d in ipairs({-1,1}) do
+        b.poly(0xF3BA45,x+dir*10,y,x-dir*5,y+d*(16+sin(t*5)*2),x-dir*6,y)
+        b.poly(d==1 and 0xC67B22 or 0xFFD769,tail,y+wave*.55,x-dir*4,y+d*10,x+dir*16,y+d*8,x+dir*26,y)
+    end
+    b.poly(0xFFF4AE,tail+dir*6,y+wave*.4,x,y-5,x+dir*18,y-3,x+dir*20,y,x,y+2)
+    b.oval(0xF37920,230,x+dir*8,y-2,6,4)
+    b.oval(0x63311B,225,x+dir*20,y-3,1.6,1.6)
+    for i=1,7 do
+        local f = (t*.62+i*.37)%1
+        sparkle(b,x-dir*(12+47*f),y+sin(i*3.6)*19,3.7*sin(pi*f))
+    end
+end
+
 local function water(b,s,t,h)
     local fight=s.phase=="reeling"
     local ready=s.phase=="idle" or s.phase=="charging"
@@ -321,7 +346,8 @@ local function water(b,s,t,h)
     local x=176
     for i=1,7 do
         local f=i/7
-        local fx=176+(s.shoal-s.aim)*122+sin(t*.85+i)*42
+        local scatter=s.trail and math.min(1,s.lakeTime*1.25) or 0
+        local fx=176+(s.shoal-s.aim)*122+sin(t*.85+i)*42+scatter*(i%2==0 and 102 or -102)
         local fy=h*(.445+.087*f)+sin(t*1.5+i)*5
         shadow(b,fx,fy,.43+f*.32,cos(t*.85+i)>0 and 1 or -1,t+i)
     end
@@ -329,11 +355,27 @@ local function water(b,s,t,h)
         local fx=(i*127+t*17-s.aim*153)%550-75
         shadow(b,fx,h*(.565+.038*i)+sin(t+i)*8,1+i*.11,1,t+i)
     end
+    if ready and s.trail then
+        local u,v,rx,ry = s:KoiTarget()
+        local cx,cy=176+(u-s.aim)*122,h*(.626-.184*v)
+        local locked=s:OnKoi()
+        local tint=locked and 0x88FFD7 or 0xFFDC71
+        koi(b,cx,cy,t,cos(s.lakeTime*.95)>0 and 1 or -1)
+        local k=(s.lakeTime*.85)%1
+        if s.lakeTime<.75 then splash(b,cx,cy,s.lakeTime/.75) end
+        b.oval(tint,185*(1-k),cx,cy,rx*122+34*k,ry*.184*h+9*k,1.4)
+        b.oval(tint,240,cx,cy,rx*122,ry*.184*h,locked and 4 or 2)
+    end
     if fight then
         x=200+s.fishX*139
         y=h*(.465+.16*(1-s.stamina/s.fish.stamina))
         local jump=s.surge>0 and s.fish.stamina>=5 and sin(pi*s.surge/math.min(.55,s.fish.struggle*.55)) or 0
-        shadow(b,x,y+9-jump*65,1.3+s.fish.stamina*.065,s.direction,t*2,jump>.1)
+        if s.duel then
+            koi(b,x,y+6-jump*46,t*1.4,s.direction)
+            if s:SurgeSoon() then b.oval(0xFF835B,235,x,y,54,18,3) end
+        else
+            shadow(b,x,y+9-jump*65,1.3+s.fish.stamina*.065,s.direction,t*2,jump>.1)
+        end
         -- 竿尖瞄准标记与规则层用同一个容错范围。
         local u=200+s.rodX*139
         local tint=abs(s.fishX-s.rodX)<=s:TrackingRange() and 0x99FFD9 or 0xFFBD5B
@@ -346,7 +388,8 @@ local function water(b,s,t,h)
     elseif not ready then
         local dir=s.aim<0 and -1 or 1
         if s.phase=="biting" then approach=0 end
-        shadow(b,x-dir*approach*126,y+9,1.25,dir,t)
+        if s.duel then koi(b,x-dir*approach*78,y+9,t,dir)
+        else shadow(b,x-dir*approach*126,y+9,1.25,dir,t) end
         if s.phase=="waiting" then splash(b,x,y,(s.waitDuration-s.waitTimer)*1.8) end
     end
     if s.phase~="casting" then
@@ -457,7 +500,7 @@ local function inHands(vg,b,s,t,h)
     end
     local swing = sin(t*(won and 4 or 15))
     local side = hop*.1*swing
-    local model = Portraits.Project(s.fish.id,s.mutation,swing*(won and 2 or 8))
+    local model = Portraits.Project(s.lesson and "lake_red" or s.fish.id,s.mutation,swing*(won and 2 or 8))
     local size = 1.88*(1-lift*.55)
     local angle = swing*(won and .012 or .055)
     local baseY = rest+lift*h*.37
@@ -516,7 +559,7 @@ function View:Render(vg)
         local r = s.fish.rarity
         local big = r == "legendary" or r == "mythic" or r == "secret"
         if s.phase == "reeling" and big then
-            zoom = 0.84
+            zoom = s.duel and 1 or .84
         elseif s.phase == "grip" or s.phase == "jump" or s.result == "caught" then
             zoom = 1.32
         end
@@ -531,6 +574,29 @@ function View:Render(vg)
     nvgTranslate(vg,shake*4*sin(t*58),shake*3*cos(t*45))
     local b=brush(vg)
     local c=horizon(b,s,t,h)
+    if s.config.camp then
+        for i=1,9 do
+            local u=(t*13+i*73)%500-50
+            shadow(b,u,h*(.415+.023*(i%5))+sin(t+i)*6,.55+i*.07,1,t+i)
+        end
+        if s.config.goldTrail then koi(b,200+112*sin(t*.5),h*.48,t,cos(t*.5)>0 and 1 or -1) end
+        -- 近景栈桥与系船桩
+        for i=0,8 do
+            local f=i/9
+            local v=h*(.59+f*.42)
+            local a=82-f*174
+            b.poly(i%2==0 and 0x94614A or 0x85553D,a,v,400-a,v,420-a,v+h*.046,a-20,v+h*.046)
+            b.line(0xF7BB78,150,1.6,a+1,v+2,399-a,v+2)
+        end
+        for _,x in ipairs({70,330}) do
+            b.line(0x553C36,255,29,x,h*.554,x,h*.65)
+            b.oval(0xE5B075,255,x,h*.554,14.5,6)
+            b.oval(0x845238,255,x,h*.554,8,3,1.3)
+            for j=1,3 do b.line(0xE5BD7D,230,4,x-15,h*.56+6*j,x+15,h*.56+6*j) end
+        end
+        nvgRestore(vg)
+        return
+    end
     for i=1,23 do
         local x=i%2==0 and i*1.3 or 400-i*1.4
         local y=h*(.74+.21*sin(i))
@@ -560,13 +626,43 @@ function View:Render(vg)
         shadow(b,125+math.sin(t)*75,h*.56,1.45,cos(t)>0 and 1 or -1,t)
     else
         local x,y=water(b,s,t,h)
+        nvgSave(vg)
+        if s.lesson and s.phase=="idle" then nvgTranslate(vg,0,h*.72*math.max(0,1-s.lakeTime/1.45)^3) end
         rod(b,s,t,h,x,y)
+        nvgRestore(vg)
+        if s.lesson and s.phase=="idle" then
+            local beat=(sin(t*5)+1)*.5
+            b.oval(0xFFF5C2,125*(1-beat),200,h*.49,30+32*beat,10+11*beat,2)
+            if s.lakeTime<1 then
+                nvgBeginPath(vg)
+                nvgRect(vg,0,0,400,h)
+                nvgFillColor(vg,color(0x081E2C,220*(1-s.lakeTime)))
+                nvgFill(vg)
+            end
+        end
+    end
+    if s.lesson and s.result=="caught" then
+        local f=math.min(1,s.resultTime/1.75)
+        for i=1,16 do
+            local a=2*pi*i/16
+            sparkle(b,200+cos(a)*(125+30*f),h*.385+sin(a)*(70+18*f),2.5+2*sin(t*4+i))
+        end
+        for i=1,7 do
+            local k=(f*1.85-i*.09)
+            if k>=0 and k<1 then
+                local x=200+124*k+sin(i*16)*50*(1-k)
+                local y=h*(.56-.49*k)-sin(pi*k)*64
+                b.oval(0xB46C16,255,x,y,7,7)
+                b.oval(0xFFDC63,255,x,y-1,6,6)
+                b.line(0xFFF5C0,255,2,x,y-5,x,y+2)
+            end
+        end
     end
     nvgRestore(vg)
 end
 
 return function(session, poster)
-    local view=View {id="angler-view",position="absolute",left=0,right=0,top=0,bottom=0,pointerEvents="none"}
+    local view=View {id=session.config.camp and "camp-view" or "angler-view",position="absolute",left=0,right=0,top=0,bottom=0,pointerEvents="none"}
     view.session,view.clock,view.poster=session,0,poster
     return view
 end

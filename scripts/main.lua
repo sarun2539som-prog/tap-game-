@@ -44,6 +44,8 @@ local toast = nil
 local rebuild = false
 local lastWidth, lastHeight = 0, 0
 local lastHint, lastAction
+local lastGoals, firstReward = {}, 0
+local function NewAngler() return player:CaughtCount()==0 and not player:HasAchievement("first_catch") end
 
 local function Label(text, size, color, extra)
     local props = {
@@ -175,7 +177,7 @@ end
 local function GoAquarium() screen = "aquarium"; rebuild = true end
 
 local pointer
-local function BeginFishing(locationId)
+local function BeginFishing(locationId, useSelectedMode)
     player:SelectLocation(locationId)
     if player:InventoryCount() >= INVENTORY_CAPACITY then
         toast = "背包满了，先去卖鱼吧"
@@ -183,7 +185,9 @@ local function BeginFishing(locationId)
         return
     end
     if not player:CanUseBait(player.equippedBait) then player.equippedBait = "worm" end
-    local secretMode = player:IsSecretMode(locationId)
+    -- 营地快捷入口和追踪金影走免费路线，只有明确选择绝密钓点才收费。
+    local lesson = locationId == "lake" and NewAngler()
+    local secretMode = useSelectedMode and not lesson and player:IsSecretMode(locationId)
     if secretMode then
         local cost = GameData.locationById[locationId].secretCost
         if not player:Spend(cost) then
@@ -193,20 +197,30 @@ local function BeginFishing(locationId)
         end
         toast = "绝密模式：-" .. cost .. " 金币，稀有鱼概率大幅提升"
     end
+    local trail = locationId == "lake" and not lesson and not secretMode and not player.koiWon
     session:SetConfig({
+        lesson = lesson, trail = trail,
         rod = EnhancedRod(), line = LineDef(), hook = HookDef(), float = FloatDef(),
         bait = Bait(), location = GameData.locationById[locationId],
-        shoal = math.random() < .5 and -.4 or .4,
+        shoal = lesson and 0 or (math.random() < .5 and -.4 or .4),
         weather = Weather.GetCurrent(locationId), hour = Weather.BeijingHour(),
         secretMode = secretMode,
     })
+    if lesson then
+        session.config.hour, session.config.weather = 7, GameData.weathers[1]
+    end
+    if trail then player.koiSeen = true end
+    if locationId == "river" then player.visitedRiver = true end
+    if trail or secretMode or locationId == "river" then SaveNow() end
     pointer, screen, rebuild = nil, "fishing", true
 end
 
 local function Cast()
     if not session:Cast() then return end
     local cfg = session.config
-    cfg.hour, cfg.weather = Weather.BeijingHour(), Weather.GetCurrent(cfg.location.id)
+    if not session.lesson then
+        cfg.hour, cfg.weather = Weather.BeijingHour(), Weather.GetCurrent(cfg.location.id)
+    end
     for _, ef in ipairs(GameData.eventFish) do
         if ef.locationId == cfg.location.id and cfg.hour >= ef.startHour and cfg.hour < ef.endHour then
             cfg.eventFish = ef
@@ -274,7 +288,8 @@ end
 local function FinishFishing()
     pointer, catchPoster, newWeightRecord = nil, nil, false
     screen, rebuild = "result", true
-    lastAchievements = {}
+    lastAchievements, lastGoals, firstReward = {}, {}, 0
+    session.resultTime = 0
     if session.result ~= "caught" then return end
     local fish = session.fish
     local previousWeight = player:GetMaxWeight(fish.id)
@@ -287,6 +302,7 @@ local function FinishFishing()
         }
         player.catchPosters[fish.id] = catchPoster
     end
+    if session.duel then player.koiWon = true end
     if GameData.fishById[fish.id] then player:RecordCaught(fish.id) end
     if fish.rarity == "legendary" or fish.rarity == "mythic" or fish.rarity == "secret" then
         player.caughtLegendary = true
@@ -298,6 +314,10 @@ local function FinishFishing()
         weight = session.weight, value = session.caughtValue, mutation = session.mutation,
     })
     lastAchievements = player:CheckAchievements()
+    lastGoals = player:CheckLakeGoals()
+    for _,ach in ipairs(lastAchievements) do
+        if ach.id=="first_catch" then firstReward = ach.reward end
+    end
     local collectionRewards = player:CheckCollectionRewards()
     if #collectionRewards > 0 then
         local total = 0
@@ -392,58 +412,85 @@ end
 
 -- ===== 界面 =====
 
+local ivory, gold, navy = {255,250,226,255}, {255,193,87,255}, {9,38,53,232}
+
+local function Slot(node)
+    return UI.Panel {flexGrow=1, flexBasis=0, minWidth=0, children={node}}
+end
+
+local function CampButton(text,id,action,primary)
+    local b = Button(text,id,action,true)
+    b:SetStyle({borderRadius=12,borderWidth=1,borderColor=primary and gold or {98,154,157,160},
+        backgroundColor=primary and gold or {27,70,84,255},textColor=primary and C.ink or ivory,
+        fontSize=primary and 16 or 14,letterSpacing=1})
+    return b
+end
+
 local function Home()
-    return UI.Panel { width = "100%", gap = 12, children = {
-        Label("FISHING · MASTER", 9, C.accent, { textAlign = "center", letterSpacing = 3 }),
-        Row({ Label("钓鱼", 26, C.ink, { fontWeight = "bold", whiteSpace = "nowrap" }),
-            Label("大师", 26, C.accent, { fontWeight = "bold", letterSpacing = 3, whiteSpace = "nowrap" }) }, 10,
-            { justifyContent = "center", flexWrap = "wrap", marginBottom = 4 }),
-        Label("金币 " .. player.coins, 16, C.accent, { textAlign = "center", fontWeight = "bold" }),
-        Row({ Label("竿 · " .. Rod().name, 11, C.ink, { whiteSpace = "nowrap" }),
-            Label("饵 · " .. Bait().name, 11, C.ink, { whiteSpace = "nowrap" }) }, 12,
-            { justifyContent = "center", flexWrap = "wrap" }),
-        Label("图鉴 " .. player:CaughtCount() .. " / " .. player:TotalFish() .. " · 背包 " .. player:InventoryCount() .. " / " .. INVENTORY_CAPACITY, 11, C.sub, { textAlign = "center" }),
-        UI.Panel { width = "100%", marginTop = 6, children = { Button("去 钓 鱼", "go-fish", GoLocations) } },
-        UI.Panel { width = "100%", children = { Button("背 包 卖 鱼", "go-inventory", GoInventory, true) } },
-        UI.Panel { width = "100%", children = { Button("水 族 箱", "go-aquarium", GoAquarium, true) } },
-        UI.Panel { width = "100%", children = { Button("商 店", "go-shop", GoShop, true) } },
-        Row({
-            UI.Panel { flexGrow = 1, children = { Button("图鉴", "go-collection", GoCollection, true) } },
-            UI.Panel { flexGrow = 1, children = { Button("成就", "go-achievements", GoAchievements, true) } },
-        }, 8),
-        Row({
-            UI.Panel { flexGrow = 1, children = { Button("记录", "go-records", GoRecords, true) } },
-            UI.Panel { flexGrow = 1, children = { Button("设置", "go-settings", GoSettings, true) } },
-        }, 8),
-        toast and Label(toast, 10.5, C.accent, { textAlign = "center", marginTop = 4 }) or nil,
-    } }
+    local camp = FishingSession.New({camp=true, location=GameData.locationById.lake,
+        weather=Weather.GetCurrent("lake"), hour=Weather.BeijingHour(), goldTrail=player.koiSeen and not player.koiWon})
+    local bg = AnglerView(camp)
+    local function Shortcut(name,id,action)
+        return Slot(CampButton(name,id,action,false))
+    end
+    local panel = {
+        Label(Rod().name.."  ·  "..Bait().name.."      背包 "..player:InventoryCount().." / "..INVENTORY_CAPACITY,
+            13,ivory,{textAlign="center"}),
+        CampButton(NewAngler() and "初到晨曦湖" or "继续钓鱼","continue",function()
+            BeginFishing(NewAngler() and "lake" or player.selectedLocation)
+        end,true),
+        Row({Shortcut("地图","go-fish",GoLocations),Shortcut("图鉴","go-collection",GoCollection),
+             Shortcut("背包","go-inventory",GoInventory)},6),
+        Row({Shortcut("商店","go-shop",GoShop),Shortcut("水族箱","go-aquarium",GoAquarium),
+             Shortcut("目标","go-achievements",GoAchievements)},6),
+        Row({Shortcut("记录","go-records",GoRecords),Shortcut("设置","go-settings",GoSettings)},6),
+    }
+    if toast then table.insert(panel,1,Label(toast,12,gold,{textAlign="center"})) end
+    local line = NewAngler() and "湖面上，第一群鱼正游向岸边" or
+        (player.koiWon and "黄金锦鲤挑战已完成" or "湖中出现金色鱼影 · 可前往追踪")
+    return UI.Panel {id="camp",width="100%",height="100%",children={bg,
+        UI.SafeAreaView {width="100%",height="100%",padding=16,nativeMenuInset=true,
+            justifyContent="space-between",alignItems="center",children={
+                UI.Panel {width="100%",maxWidth=440,backgroundColor=navy,padding=14,borderRadius=18,gap=4,children={
+                    Label("晨曦湖营地    ·    "..player.coins.." 金币",19,gold,{fontWeight="bold",whiteSpace="nowrap"}),
+                    Label(camp.config.weather.name.."   /   图鉴 "..player:CaughtCount().." 种   /   "..(player.visitedRiver and "已探索河流" or "河流待探索"),12,ivory),
+                    Label(line,13,gold),
+                }},
+                UI.Panel {width="100%",maxWidth=440,gap=7,padding=13,backgroundColor=navy,borderRadius=18,children=panel},
+            }},
+    }}
 end
 
 local function Locations()
     local children = { Label("选择钓点", 18, C.ink, { fontWeight = "bold", textAlign = "center" }) }
+    if not NewAngler() and not player.koiWon then
+        children[#children+1] = Button("晨曦湖 · 追踪金影","track-koi",function() BeginFishing("lake") end)
+    end
     for _, loc in ipairs(GameData.locations) do
         local unlocked = player:IsLocationUnlocked(loc.id)
         local selected = player.selectedLocation == loc.id and unlocked
         local weather = Weather.GetCurrent(loc.id)
         local card = {
-            Row({ Label(loc.name, 15, C.ink, { fontWeight = "bold", whiteSpace = "nowrap" }),
+            Row({ Label(loc.id=="lake" and "晨曦湖" or loc.id=="river" and "翡翠河流" or loc.name, 15, C.ink, { fontWeight = "bold", whiteSpace = "nowrap" }),
                 selected and Label("当前", 10, C.accent, { whiteSpace = "nowrap" }) or Label(weather.name, 10, C.sub, { whiteSpace = "nowrap" }) }, 8),
             Label(loc.desc, 10.5, C.sub, {}),
         }
         if unlocked then
             local secret = player:IsSecretMode(loc.id)
+            if loc.id~="lake" or not NewAngler() then
+                card[#card + 1] = UI.Panel { width = "100%", marginTop = 4,
+                    children = { Button(secret and ("绝密模式 ON · " .. loc.secretCost .. " 金币/次") or "绝密模式 OFF",
+                        "secret-" .. loc.id, function()
+                            player:ToggleSecretMode(loc.id)
+                            local now = player:IsSecretMode(loc.id)
+                            toast = now
+                                and ("已开启绝密模式：" .. loc.name .. " · " .. loc.secretCost .. " 金币/次，稀有鱼概率大幅提升")
+                                or ("已关闭绝密模式：" .. loc.name)
+                            SaveNow(); rebuild = true
+                        end, not secret) } }
+            end
             card[#card + 1] = UI.Panel { width = "100%", marginTop = 4,
-                children = { Button(secret and ("绝密模式 ON · " .. loc.secretCost .. " 金币/次") or "绝密模式 OFF",
-                    "secret-" .. loc.id, function()
-                        player:ToggleSecretMode(loc.id)
-                        local now = player:IsSecretMode(loc.id)
-                        toast = now
-                            and ("已开启绝密模式：" .. loc.name .. " · " .. loc.secretCost .. " 金币/次，稀有鱼概率大幅提升")
-                            or ("已关闭绝密模式：" .. loc.name)
-                        SaveNow(); rebuild = true
-                    end, not secret) } }
-            card[#card + 1] = UI.Panel { width = "100%", marginTop = 4,
-                children = { Button("进入钓鱼", "go-" .. loc.id, function() BeginFishing(loc.id) end) } }
+                children = { Button("进入钓鱼", "go-" .. loc.id, function() BeginFishing(loc.id,true) end) } }
         else
             card[#card + 1] = UI.Panel { width = "100%", marginTop = 4,
                 children = { Button("解锁 · " .. loc.unlockCost .. " 金币", "unlock-" .. loc.id, function() TryUnlockLocation(loc.id) end, true) } }
@@ -500,7 +547,7 @@ local function Shop()
                 end
                 if enhance < GameData.maxEnhance then
                     card[#card + 1] = UI.Panel { width = "100%", marginTop = 4,
-                        children = { Button("强 化 · " .. GameData.enhanceCost(enhance) .. " 金币", "enhance-" .. def.id, function() EnhanceRod(def.id) end, true) } }
+                        children = { Button("强 化 · " .. player:EnhanceCost(def.id) .. " 金币" .. (player.rodCredit>0 and " · 已抵扣" or ""), "enhance-" .. def.id, function() EnhanceRod(def.id) end, true) } }
                 else
                     card[#card + 1] = Label("已满级", 10, C.green, { textAlign = "center" })
                 end
@@ -557,6 +604,8 @@ end
 local function Collection()
     local children = {
         Label("图鉴", 18, C.ink, { fontWeight = "bold", textAlign = "center" }),
+        Label(player.koiWon and "黄金锦鲤 · 挑战成功" or player.koiSeen and
+            "神话线索 · 晨曦湖的金色鱼影。左右滑动对准，金圈变绿时松手。" or "湖畔传闻 · 一条金色锦鲤藏在晨曦湖",12,C.green),
         Label("已发现 " .. player:CaughtCount() .. " / " .. player:TotalFish() .. " 种 · 灰色剪影是还没钓到的鱼", 10.5, C.sub, { textAlign = "center" }),
     }
     for _, loc in ipairs(GameData.locations) do
@@ -679,6 +728,10 @@ end
 
 local function Achievements()
     local children = {
+        Label("营地目标", 18, C.ink, { fontWeight = "bold", textAlign = "center" }),
+        Label("收集 3 种鱼  ·  "..(player.goalRewards.species and "面包饵已领取" or math.min(3,player:CaughtCount()).."/3  ·  面包饵 ×2"),12,C.green),
+        Label("钓到 5 斤大鱼  ·  "..(player.goalRewards.weight and "已获得强化券" or "强化抵扣 50 金币"),12,C.green),
+        Label("探索翡翠河流  ·  "..(player.visitedRiver and "已抵达" or "解锁新鱼群"),12,C.green),
         Label("成就", 18, C.ink, { fontWeight = "bold", textAlign = "center" }),
         Label("已达成 " .. player:AchievementCount() .. " / " .. #GameData.achievements, 11, C.sub, { textAlign = "center" }),
     }
@@ -767,9 +820,32 @@ local function Settings()
     } }
 end
 
-local ivory, gold, navy = {255,250,226,255}, {255,193,87,255}, {9,38,53,232}
 local function Hint()
     local phase = session.phase
+    if session.lesson then
+        if phase=="idle" then return "长按下方按钮，松手抛出鱼饵", "长按蓄力" end
+        if phase=="waiting" and session.missedBite then return "刚才慢了一点，浮漂下沉就点提竿", "等待咬钩" end
+        if phase=="reeling" and not session.straining then
+            if session.stamina < 1 then return "快到岸了，稳住拉力！", "继续收线" end
+            return "按住收线，拉力变红就松手", "按住收线"
+        end
+    elseif session.trail and (phase=="idle" or phase=="charging") then
+        local x,y,_,radius = session:KoiTarget()
+        if session:OnKoi() then return "已对准金影！现在松手", "松手挑战" end
+        if phase=="charging" and session.power>y+radius then return "已越过金圈，本竿可正常钓鱼", "松手抛出" end
+        if math.abs(x-session.aim)>.14 then
+            return (x>session.aim and "向左滑动" or "向右滑动").."，把金影移到白圈上方", "长按蓄力"
+        end
+        return "长按蓄力，金圈变绿时松手", "瞄准金影"
+    end
+    if session.duel then
+        if phase=="casting" then return "金影锁定！准备提竿", "抛竿中" end
+        if phase=="waiting" then return "浮漂下沉后迅速提竿", "等待锦鲤" end
+        if phase=="reeling" then
+            if session:SurgeSoon() then return "冲刺预警  "..(session.burstCount+1).."/3  ·  现在松手！","松开放线" end
+            if session.surge>0 then return "锦鲤冲刺中，等它停下", "保持松手" end
+        end
+    end
     if phase == "idle" then return "左右滑动瞄准鱼群  ·  长按下方抛竿", "长按蓄力" end
     if phase == "charging" then
         return "松手抛出  ·  预计 " .. math.floor(5 + 25 * session.power + .5) .. " 米",
@@ -782,6 +858,10 @@ local function Hint()
     if session.tension < .1 then return "线快松了！按住收线", "按住收线" end
     local diff = session.fishX - session.rodX
     local dir = math.abs(diff) <= session:TrackingRange() and "已对准" or (diff < 0 and "向左拖" or "向右拖")
+    if session.duel then
+        local cue = session.burstCount==3 and "冲刺结束" or "冲刺 "..session.burstCount.."/3"
+        return cue.."  ·  "..dir.."，对准后收线", "按住跟鱼"
+    end
     return dir .. "  ·  按住收线，松开放线", session.holding and "收线中" or "按住收线"
 end
 
@@ -800,6 +880,36 @@ local function Meter(id, title, tint)
     }, 8, {pointerEvents="none"})
 end
 
+-- 用按钮本身的布局定位手势示意，避免屏幕比例改变时偏离触点。
+local Coach = UI.Widget:Extend("LakeCoach")
+function Coach:Render(vg)
+    local l=self:GetAbsoluteLayout()
+    local t=session.lakeTime
+    if session.phase~="idle" or t>9 then return end
+    local f=(math.sin(t*4)+1)/2
+    local x,y=l.x+l.w*.5,l.y+l.h*.37+4*f
+    local function disc(u,v,r,a)
+        nvgBeginPath(vg)
+        nvgEllipse(vg,u,v,r,r)
+        nvgFillColor(vg,nvgRGBA(255,255,234,a))
+        nvgFill(vg)
+    end
+    disc(x,y,8+9*f,math.floor(165*(1-f)))
+    disc(x,y,6,255)
+    nvgBeginPath(vg)
+    nvgMoveTo(vg,x,y)
+    nvgLineTo(vg,x,y+13)
+    nvgLineTo(vg,x-6,y+10)
+    nvgLineTo(vg,x+1,y+20)
+    nvgLineTo(vg,x+12,y+20)
+    nvgLineTo(vg,x+13,y+8)
+    nvgLineTo(vg,x+4,y+6)
+    nvgLineTo(vg,x+4,y)
+    nvgClosePath(vg)
+    nvgFillColor(vg,nvgRGBA(23,56,64,240))
+    nvgFill(vg)
+end
+
 local function FishingOverlay()
     local cfg = session.config
     local idle = session.phase == "idle" or session.phase == "charging"
@@ -816,15 +926,19 @@ local function FishingOverlay()
         id="rod-action", width="100%",height=58,alignItems="center",justifyContent="center",
         backgroundColor=gold,borderRadius=18,children={
             Label(action,19,navy,{id="action-text",width="100%",textAlign="center",fontWeight="bold",pointerEvents="none"}),
+            session.lesson and Coach {position="absolute",right=20,width=40,height=54,pointerEvents="none"} or nil,
         },
     }
     local top = {
         UI.Panel {width=78,children={Button("返回","back-locations",LeaveFishing,true)}},
-        Label(cfg.location.name .. "  ·  " .. cfg.weather.name,14,ivory,{flexGrow=1,flexBasis=0,textAlign="center",whiteSpace="nowrap",pointerEvents="none"}),
+        Label((session.duel and "黄金锦鲤" or cfg.location.name) .. "  ·  " .. cfg.weather.name,14,ivory,{flexGrow=1,flexBasis=0,textAlign="center",whiteSpace="nowrap",pointerEvents="none"}),
     }
+    if session.lesson and idle then
+        top[2]=Label("第一天 · 晨曦湖",15,gold,{fontWeight="bold",textAlign="center",flexGrow=1})
+    end
     if idle then
-        top[#top+1] = UI.Panel {width=120,children={
-            Button("换饵 · " .. cfg.bait.name, "change-bait", function()
+        top[#top+1] = UI.Panel {width=session.lesson and 78 or 120,children={
+            Button(session.lesson and "换饵" or "换饵 · " .. cfg.bait.name, "change-bait", function()
                 if pointer then return end
                 screen, rebuild = "bait", true
             end, true),
@@ -832,11 +946,17 @@ local function FishingOverlay()
     else
         top[#top+1] = Label(cfg.bait.name .. "  " .. session.distance .. " 米",12,gold,{width=120,textAlign="center",pointerEvents="none"})
     end
+    local upper = {Row(top,6,{width="100%",justifyContent="space-between",pointerEvents="box-none"})}
+    if session.lesson and idle then
+        upper[2] = Label("听说，晨光下有一条金色锦鲤……",13,ivory,{id="lake-legend",textAlign="center"})
+    elseif session.trail and idle then
+        upper[2] = Label("神话线索  ·  金影出没，投进金圈挑战",13,gold,{textAlign="center"})
+    end
     return UI.SafeAreaView {
         width="100%",height="100%",nativeMenuInset=true,padding=14,justifyContent="space-between",
         alignItems="center",pointerEvents="box-none",children={
-            Row(top,6,{width="100%",maxWidth=500,padding=7,justifyContent="space-between",
-                backgroundColor=navy,borderRadius=15,pointerEvents="box-none"}),
+            UI.Panel {width="100%",maxWidth=500,padding=8,gap=5,backgroundColor=navy,
+                borderRadius=15,pointerEvents="box-none",children=upper},
             UI.Panel {width="100%",maxWidth=460,padding=14,gap=8,backgroundColor=navy,
                 borderRadius=22,children=bottom,pointerEvents="box-none"},
         },
@@ -868,14 +988,16 @@ local function GripPrompt()
     local g = session.grip
     if session.phase == "jump" then return "没抓稳，鱼跳回水里了", "扑通！", danger end
     if g.feedback == "hit" then return "稳住了！", "命中", safe end
+    if g.feedback=="miss" and session.lesson then return "等白线滑入绿色区域，再按一次", "再试一次", danger end
     if g.feedback == "miss" then return "手滑了，注意下一次", "错过", danger end
     if g.pause > 0 then return "准备接住它", "准备", gold end
+    if session:InTarget() then return "就是现在！", "稳住", safe end
     return "指针进入绿区时按下「稳住」", "稳住", gold
 end
 
 local function GripStatus()
     local g = session.grip
-    return "命中 " .. g.hits .. " / " .. g.required .. "        失误 " .. g.misses .. " / " .. g.maxMisses
+    return (session.duel and "金影  ·  " or "").."命中 " .. g.hits .. " / " .. g.required .. "        失误 " .. g.misses .. " / " .. g.maxMisses
 end
 
 local function PressGrip(e)
@@ -890,7 +1012,7 @@ end
 local function GripOverlay()
     local hint, action, tint = GripPrompt()
     local fish = session.fish
-    local name = fish.name
+    local name = session.lesson and "红鲤鱼" or fish.name
     if session.mutation ~= "normal" then name = GameData.mutationById[session.mutation].name .. " " .. name end
     return UI.SafeAreaView {
         width="100%", height="100%", padding=15, nativeMenuInset=true,
@@ -994,8 +1116,10 @@ local function FishingRoot()
         local caught = session.result == "caught"
         local title = session.result == "escaped" and "鱼脱钩了" or "鱼线断了"
         local detail = session.result == "escaped" and "别放松太久，及时按住收线" or "拉力变红时松一松，再继续收线"
-        if session.result == "slipped" then
-            title, detail = "鱼跳回水里了", "下次等指针进入绿区再按，失误 3 次就会跑掉"
+        if session.result=="late" then
+            title, detail = "锦鲤游走了", "浮漂下沉时立即点提竿，金影还会出现"
+        elseif session.result == "slipped" then
+            title, detail = "鱼跳回水里了", "指针进入绿区再按，失误 "..session.grip.maxMisses.." 次就会跑掉"
         elseif caught then
             title = fish.name .. "  ·  " .. GameData.rarityLabel[fish.rarity]
             if session.mutation ~= "normal" then title = GameData.mutationById[session.mutation].name .. " " .. title end
@@ -1004,14 +1128,29 @@ local function FishingRoot()
         local info = {}
         local theme = caught and CatchHighlight[fish.rarity]
         local resultAccent = theme and theme.accent or gold
-        if caught and FishTier(fish) >= 3 then
+        local first = caught and firstReward > 0
+        if first then
+            title = session.lesson and "首次捕获  ·  红鲤鱼" or "首次捕获  ·  "..fish.name
+            info[#info+1] = Label(title,20,gold,{textAlign="center",fontWeight="bold"})
+            info[#info+1] = Label(session.weight.." 斤  ·  新图鉴已收录",14,ivory,{id="first-weight",height=24,textAlign="center"})
+            info[#info+1] = Label(session.resultTime>.75 and "初出茅庐  + "..firstReward.." 金币" or "",14,gold,{id="first-reward",height=24,textAlign="center"})
+            if not player:IsLocationUnlocked("river") then
+                local cost=GameData.locationById.river.unlockCost
+                info[#info+1] = Label("新钓点  ·  翡翠河流    "..cost.." 金币可解锁",13,ivory,{textAlign="center"})
+            end
+        elseif caught and FishTier(fish) >= 3 then
             local r = fish.rarity
             local slogan = theme and theme.caption or "秘藏巨物！"
             info[#info + 1] = Label(slogan, 30, resultAccent, { textAlign = "center", fontWeight = "bold" })
         end
-        info[#info + 1] = Label(title, caught and FishTier(fish) >= 3 and 24 or 20, resultAccent, { textAlign = "center", fontWeight = "bold" })
-        info[#info + 1] = Label(detail, 13, ivory, { textAlign = "center" })
-        if #lastAchievements>0 then
+        if not first then
+            info[#info + 1] = Label(title, caught and FishTier(fish) >= 3 and 24 or 20, resultAccent, { textAlign = "center", fontWeight = "bold" })
+            info[#info + 1] = Label(detail, 13, ivory, { textAlign = "center" })
+        end
+        if #lastGoals>0 then
+            info[#info+1] = Label(table.concat(lastGoals,"  "),12,gold,{textAlign="center"})
+        end
+        if not first and #lastAchievements>0 then
             local names = {}
             for _,ach in ipairs(lastAchievements) do names[#names+1]=ach.name end
             info[#info+1] = Label("成就 · " .. table.concat(names,"、"),12,gold,{textAlign="center"})
@@ -1020,15 +1159,22 @@ local function FishingRoot()
             info[#info+1] = Label("新重量纪录",13,resultAccent,{textAlign="center",fontWeight="bold"})
         end
         info[#info+1] = Row({
-            UI.Panel {flexGrow=1,flexBasis=0,children={Button("去卖鱼","inventory-button",GoInventory,true)}},
-            UI.Panel {flexGrow=1,flexBasis=0,children={Button("再钓一竿","again-button",function()
-                BeginFishing(session.config.location.id)
+            first and Slot(Button("查看地图","first-map",GoLocations,true)) or Slot(Button("去卖鱼","inventory-button",GoInventory,true)),
+            UI.Panel {flexGrow=1,flexBasis=0,children={Button(session.config.secretMode and ("再钓 · "..session.config.location.secretCost.." 金币") or
+                session.duel and not caught and "再追金影" or "再钓一竿","again-button",function()
+                BeginFishing(session.config.location.id,session.config.secretMode)
             end,true)}},
         })
         children[#children+1] = UI.SafeAreaView {width="100%",height="100%",padding=16,
             justifyContent="space-between",alignItems="center",children={
-                UI.Panel {width=94,alignSelf="flex-start",children={Button("返回","back-locations",LeaveFishing,true)}},
-                UI.Panel {width="100%",maxWidth=460,padding=16,gap=9,backgroundColor=navy,borderRadius=20,children=info},
+                Row({
+                    UI.Panel {width=94,children={Button("营地","back-locations",GoHome,true)}},
+                    first and UI.Panel {width=135,padding=10,backgroundColor=navy,borderRadius=14,children={
+                        Label(player.coins.." 金币",15,gold,{id="wallet",textAlign="center"})}} or nil,
+                },8,{width="100%",justifyContent="space-between"}),
+                UI.Panel {width="100%",maxWidth=460,padding=13,gap=5,flexShrink=0,marginBottom=22,
+                    minHeight=not first and caught and FishTier(fish)>=3 and 229 or 175,
+                    backgroundColor=navy,borderRadius=20,justifyContent="center",children=info},
             }}
     end
     return UI.Panel {id="fish-root",width="100%",height="100%",backgroundColor=C.bg,children=children}
@@ -1048,7 +1194,11 @@ local function CreateUI()
         return
     end
     local content
-    if screen == "home" then content = Home()
+    if screen == "home" then
+        root = Home()
+        UI.SetRoot(root,true)
+        rebuild=false
+        return
     elseif screen == "locations" then content = Locations()
     elseif screen == "shop" then content = Shop()
     elseif screen == "collection" then content = Collection()
@@ -1098,7 +1248,8 @@ function Start()
     })
     audioScene = Scene()
     fishingAudio = FishingAudio.New(audioScene:CreateChild("SFX"))
-    SaveLoad.Load(player)
+    local loaded = SaveLoad.Load(player)
+    if not loaded or (NewAngler() and not player.seenTutorial) then BeginFishing("lake") end
     fishingAudio:SetVolume(player.volume, player.muted)
     lastWidth, lastHeight = UI.GetWidth(), UI.GetHeight()
     CreateUI()
@@ -1136,13 +1287,23 @@ function HandleUpdate(eventType, eventData)
         end
     end
     if screen == "result" then session.resultTime = session.resultTime + dt end
+    if screen=="home" and not rebuild then
+        local camp=root:FindById("camp-view")
+        if camp then camp.clock=(camp.clock+dt)%3600 end
+    end
     fishingAudio:Update(dt, screen, session)
     if not rebuild and (screen == "fishing" or screen == "grip" or screen == "result") then
         local view = root:FindById("angler-view")
         view.clock = (view.clock + dt) % 3600
         if screen == "result" and catchPoster then
             if session.resultTime <= .57 + dt then root:FindById("poster-value"):SetText(PosterAmount()) end
-        elseif screen == "grip" and root:FindById("grip-meter") then
+        elseif screen=="result" and firstReward>0 and session.resultTime<=2.2 then
+            local t=session.resultTime
+            local gain=math.floor(firstReward*math.min(1,math.max(0,t-.75)))
+            root:FindById("wallet"):SetText((player.coins-firstReward+gain).." 金币")
+            root:FindById("first-weight"):SetText(string.format("%.2f 斤  ·  %s",session.weight*math.min(1,t/.6),t>.6 and "新图鉴已收录" or "称重中"))
+            if t>.75 then root:FindById("first-reward"):SetText("初出茅庐  + "..firstReward.." 金币") end
+        elseif screen == "grip" then
             local hint, action, tint = GripPrompt()
             if hint ~= lastHint then
                 root:FindById("grip-hint"):SetText(hint)
@@ -1153,9 +1314,19 @@ function HandleUpdate(eventType, eventData)
             end
         elseif screen == "fishing" then
             local hint,action = Hint()
+            if session.lesson and session.phase=="idle" then
+                local legend = root:FindById("lake-legend")
+                if legend and session.lakeTime>3 and not legend.revealed then
+                    legend:SetText("第一竿  ·  试试把鱼饵抛到水波里")
+                    legend.revealed=true
+                end
+                root:FindById("rod-action"):SetStyle({backgroundColor={255,199+math.floor(17*math.sin(session.lakeTime*4)),94,255}})
+            end
             if hint ~= lastHint then
                 root:FindById("fishing-text"):SetText(hint)
-                root:FindById("rod-action"):SetStyle({backgroundColor=session.straining and danger or gold})
+                local warning=session.straining or session:SurgeSoon()
+                local locked=session.phase=="charging" and session:OnKoi()
+                root:FindById("rod-action"):SetStyle({backgroundColor=warning and danger or locked and safe or gold})
                 lastHint = hint
             end
             if action ~= lastAction then
@@ -1166,7 +1337,7 @@ function HandleUpdate(eventType, eventData)
                 UpdateMeter("fish-energy",session.stamina/session.fish.stamina,safe)
                 UpdateMeter("tension-bar",session.tension,session.straining and danger or gold)
             else
-                UpdateMeter("power-bar",session.power,gold)
+                UpdateMeter("power-bar",session.power,session:OnKoi() and safe or gold)
             end
         end
     end
