@@ -46,6 +46,8 @@ local rebuild = false
 local lastWidth, lastHeight = 0, 0
 local lastHint, lastAction
 local lastWarning = false
+local lastStrainVibe = 0
+local lastSurge = false
 local lastGoals, firstReward = {}, 0
 local function NewAngler() return player:CaughtCount()==0 and not player:HasAchievement("first_catch") end
 
@@ -1066,6 +1068,8 @@ local function FishingRoot()
                     backgroundColor=navy,borderRadius=20,justifyContent="center",children=info},
             }}
     end
+    children[#children + 1] = UI.Panel {id="danger-vignette",position="absolute",left=0,right=0,top=0,bottom=0,
+        backgroundColor={255,48,32,0},pointerEvents="none"}
     return UI.Panel {id="fish-root",width="100%",height="100%",backgroundColor=C.bg,children=children}
 end
 
@@ -1227,9 +1231,25 @@ function HandleUpdate(eventType, eventData)
             if session.phase == "reeling" then
                 if session.warning > 0 and not lastWarning then Vibrate("light") end
                 lastWarning = session.warning > 0
+                -- 冲刺瞬间冲击震
+                local surging = session.surge > 0
+                if surging and not lastSurge then Vibrate("medium") end
+                lastSurge = surging
+                -- 红区持续拉力震动（周期性轻震模拟）
+                if session.straining then
+                    lastStrainVibe = lastStrainVibe - dt
+                    if lastStrainVibe <= 0 then Vibrate("light"); lastStrainVibe = 0.25 end
+                else
+                    lastStrainVibe = 0
+                end
                 UpdateMeter("fish-energy",session.stamina/session.fish.stamina,safe)
                 local tt = session.tension >= 0.74 and danger or session.tension >= 0.5 and amber or safe
                 UpdateMeter("tension-bar",session.tension,tt)
+                local vg = root:FindById("danger-vignette")
+                if vg then
+                    local alpha = session.straining and 55 or (surging or session.warning > 0) and 25 or 0
+                    if vg.lastAlpha ~= alpha then vg.lastAlpha = alpha; vg:SetStyle({backgroundColor={255,48,32,alpha}}) end
+                end
             else
                 UpdateMeter("power-bar",session.power,session:OnKoi() and safe or gold)
             end

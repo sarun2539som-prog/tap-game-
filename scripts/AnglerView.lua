@@ -570,7 +570,7 @@ function View:Render(vg)
         nvgTranslate(vg, cx * (1 - zoom), cy * (1 - zoom))
         nvgScale(vg, zoom, zoom)
     end
-    local shake=s.phase=="reeling" and s.fish.stamina>=5 and math.max(s.surge,1-s.elapsed*3) or 0
+    local shake=s.phase=="reeling" and math.max(s.surge,1-s.elapsed*3) or 0
     nvgTranslate(vg,shake*4*sin(t*58),shake*3*cos(t*45))
     local b=brush(vg)
     local c=horizon(b,s,t,h)
