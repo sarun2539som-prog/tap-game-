@@ -312,6 +312,15 @@ local function TestPlayerState()
 end
 
 local function TestSecretMode()
+    local p=PlayerState.New()
+    local fee=GameData.locationById.lake.secretCost
+    p.coins=fee-1
+    V.assert(not p:ToggleSecretMode("lake") and not p:IsSecretMode("lake") and p.coins==fee-1,
+        "差一金币不可开启绝密模式，不改变余额")
+    p.coins=fee
+    V.assert(p:ToggleSecretMode("lake") and p.coins==fee,"余额刚好可开启，切换不扣费")
+    V.assert(p:Spend(fee) and p.coins==0 and not p:Spend(fee),"扣一次后余额不足不能再扣")
+    V.assert(p:ToggleSecretMode("lake") and not p:IsSecretMode("lake"),"零金币仍可关闭绝密模式")
     local cfg = BuildConfig(function() return 0.5 end)
     cfg.secretMode = true
     local fs = FishingSession.New(cfg):_pickFish()
@@ -361,9 +370,19 @@ local function TestAudio()
     end
     V.assert(channels.splash.source.count == 1 and channels.bite.source.count == 2, "错过咬钩不重复播放落水声")
     V.assert(reel.count == 0, "提竿不抢先播放收线声")
-    s.holding = true
+    s.fish = GameData.fishById.golden_koi
+    s.holding, s.tension = true, .1
     for i = 1, 180 do mix:Update(1/60, "fishing", s) end
     V.assert(reel.count == 1 and reel.gain < 0.15, "持续收线只有一个轻声循环")
+    local low = reel.gain
+    s.tension = .9
+    mix:Update(.1,"fishing",s)
+    V.assert(not channels.tense and reel.count==1 and reel.gain>low and reel.gain<.1,
+        "大鱼高拉力只增强同一条卷线轮声")
+    mix:SetVolume(70,true)
+    V.assert(reel.gain==0,"收线时静音生效")
+    mix:SetVolume(100,false)
+    s.fish=nil
     s.holding = false
     mix:Update(0.02, "fishing", s)
     s.holding = true

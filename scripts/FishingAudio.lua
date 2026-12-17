@@ -4,9 +4,9 @@ local FishingAudio = {}
 FishingAudio.__index = FishingAudio
 
 local levels = {
-    shore = 0.067, reel = 0.101, click = 0.24,
+    shore = 0.067, reel = .095, click = 0.24,
     cast = 0.155, splash = 0.26, bite = 0.275, catch = 0.48,
-    bigcatch = .5, tense = .30, dawn = .095, reward = .15,
+    bigcatch = .5, dawn = .095, reward = .15,
 }
 
 function FishingAudio.New(node)
@@ -16,7 +16,7 @@ function FishingAudio.New(node)
         if sound then
             local source = node:CreateComponent("SoundSource")
             if name == "shore" then source:SetSoundType(SOUND_AMBIENT) end
-            if name == "shore" or name == "reel" or name == "tense" then sound.looped = true end
+            if name == "shore" or name == "reel" then sound.looped = true end
             self.channels[name] = {source = source, sound = sound, level = level, volume = 0}
         end
     end
@@ -28,7 +28,7 @@ function FishingAudio:SetVolume(percent, muted)
     local factor = muted and 0 or math.max(0, math.min(100, tonumber(percent) or 100)) / 100
     for name, channel in pairs(self.channels) do
         channel.level = levels[name] * factor
-        local loop = name == "shore" or name == "reel" or name == "tense"
+        local loop = name == "shore" or name == "reel"
         channel.source.gain = channel.level * (loop and channel.volume or 1)
     end
 end
@@ -64,7 +64,9 @@ function FishingAudio:Update(dt, screen, session)
     local celebration = phase == "result" and highlight and session.result == "caught"
     local duck = celebration and (session.resultTime or 0) < .42
     fade(channels.shore, duck and .35 or atWater and 1 or 0, dt, duck and .11 or atWater and 1.6 or .85)
-    fade(channels.reel, pulling and 1 or 0, dt, pulling and 0.075 or 0.055)
+    -- 一条同步齿轮与过线声的循环，拉力增加时略微增强，不叠加大鱼电子音。
+    local reelLevel = pulling and (.82 + .18 * math.min(1, session.tension or 0)) or 0
+    fade(channels.reel, reelLevel, dt, pulling and .085 or .065)
     -- 大鱼遛鱼时紧张 BGM 渐入
     local r = phase == "reeling" and session.fish and session.fish.rarity or ""
     local tense = r == "legendary" or r == "mythic" or r == "secret"

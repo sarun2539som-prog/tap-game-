@@ -1,6 +1,7 @@
 -- 钓鱼游戏入口。基于 urhox-libs/UI 构建界面；FishingSession 承载单局规则，
 -- PlayerState 承载进度，SaveLoad/Weather 提供存档、天气。
 local UI = require("urhox-libs/UI")
+local Toast = require("urhox-libs/UI/Widgets/Toast")
 local AnglerView = require("AnglerView")
 local CatchHighlight = require("CatchHighlight")
 local FishingAudio = require("FishingAudio")
@@ -176,27 +177,33 @@ local function GoRecords()
 end
 local function GoAquarium() screen = "aquarium"; rebuild = true end
 
+-- 浮在当前页面上，滚动到任一钓点也能看见。连续点击只保留最新一条。
+local function InsufficientCoins()
+    Toast.GetGlobal({position="top", maxToasts=1, toastWidth=110, toastHeight=40,
+        fontSize=14, showIcon=false, borderRadius=12})
+    Toast.Show("金币不足", {type="warning", duration=1.45, showClose=false})
+end
+
 local pointer
 local function BeginFishing(locationId, useSelectedMode)
-    player:SelectLocation(locationId)
     if player:InventoryCount() >= INVENTORY_CAPACITY then
         toast = "背包满了，先去卖鱼吧"
         GoInventory()
         return
     end
-    if not player:CanUseBait(player.equippedBait) then player.equippedBait = "worm" end
     -- 营地快捷入口和追踪金影走免费路线，只有明确选择绝密钓点才收费。
     local lesson = locationId == "lake" and NewAngler()
     local secretMode = useSelectedMode and not lesson and player:IsSecretMode(locationId)
     if secretMode then
         local cost = GameData.locationById[locationId].secretCost
         if not player:Spend(cost) then
-            toast = "金币不足，无法进入绝密模式"
-            screen, rebuild = "locations", true
+            InsufficientCoins()
             return
         end
         toast = "绝密模式：-" .. cost .. " 金币，稀有鱼概率大幅提升"
     end
+    player:SelectLocation(locationId)
+    if not player:CanUseBait(player.equippedBait) then player.equippedBait = "worm" end
     local trail = locationId == "lake" and not lesson and not secretMode and not player.koiWon
     session:SetConfig({
         lesson = lesson, trail = trail,
@@ -481,7 +488,7 @@ local function Locations()
                 card[#card + 1] = UI.Panel { width = "100%", marginTop = 4,
                     children = { Button(secret and ("绝密模式 ON · " .. loc.secretCost .. " 金币/次") or "绝密模式 OFF",
                         "secret-" .. loc.id, function()
-                            player:ToggleSecretMode(loc.id)
+                            if not player:ToggleSecretMode(loc.id) then InsufficientCoins(); return end
                             local now = player:IsSecretMode(loc.id)
                             toast = now
                                 and ("已开启绝密模式：" .. loc.name .. " · " .. loc.secretCost .. " 金币/次，稀有鱼概率大幅提升")

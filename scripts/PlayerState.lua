@@ -153,8 +153,11 @@ function PlayerState:ToggleSecretMode(locationId)
     if self:IsSecretMode(locationId) then
         self.locationMode[locationId] = nil
     else
+        -- 开启时只检查余额，真正进入钓点时再扣费。关闭始终免费。
+        if not self:CanAfford(GameData.locationById[locationId].secretCost) then return false end
         self.locationMode[locationId] = "secret"
     end
+    return true
 end
 
 -- 图鉴、重量、变异
