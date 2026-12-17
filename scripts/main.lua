@@ -424,6 +424,10 @@ local function Locations()
                 children = { Button(secret and ("绝密模式 ON · " .. loc.secretCost .. " 金币/次") or "绝密模式 OFF",
                     "secret-" .. loc.id, function()
                         player:ToggleSecretMode(loc.id)
+                        local now = player:IsSecretMode(loc.id)
+                        toast = now
+                            and ("已开启绝密模式：" .. loc.name .. " · " .. loc.secretCost .. " 金币/次，稀有鱼概率大幅提升")
+                            or ("已关闭绝密模式：" .. loc.name)
                         SaveNow(); rebuild = true
                     end, not secret) } }
             card[#card + 1] = UI.Panel { width = "100%", marginTop = 4,
@@ -434,6 +438,9 @@ local function Locations()
         end
         children[#children + 1] = UI.Panel { width = "100%", padding = 14, gap = 6,
             backgroundColor = C.paper2, borderWidth = 1, borderColor = C.line, borderRadius = 3, children = card }
+    end
+    if toast then
+        children[#children + 1] = Label(toast, 10.5, C.accent, { textAlign = "center", marginTop = 2 })
     end
     children[#children + 1] = UI.Panel { width = "100%", marginTop = 4, children = { Button("返 回", "back-home", GoHome, true) } }
     return UI.Panel { width = "100%", gap = 10, children = children }
