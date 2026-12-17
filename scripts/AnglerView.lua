@@ -447,6 +447,22 @@ function View:Render(vg)
     nvgIntersectScissor(vg,l.x,l.y,l.w,l.h)
     nvgTranslate(vg,l.x,l.y)
     nvgScale(vg,l.w/400,l.h/h)
+    -- 镜头调度：大鱼遛鱼时广角拉远，出水/捕获时特写拉近。
+    local zoom = 1
+    if s.fish then
+        local r = s.fish.rarity
+        local big = r == "legendary" or r == "mythic" or r == "secret"
+        if s.phase == "reeling" and big then
+            zoom = 0.84
+        elseif s.phase == "grip" or s.phase == "jump" or s.result == "caught" then
+            zoom = 1.32
+        end
+    end
+    if zoom ~= 1 then
+        local cx, cy = 200, h * 0.5
+        nvgTranslate(vg, cx * (1 - zoom), cy * (1 - zoom))
+        nvgScale(vg, zoom, zoom)
+    end
     local shake=s.phase=="reeling" and s.fish.stamina>=5 and math.max(s.surge,1-s.elapsed*3) or 0
     nvgTranslate(vg,shake*4*sin(t*58),shake*3*cos(t*45))
     local b=brush(vg)
