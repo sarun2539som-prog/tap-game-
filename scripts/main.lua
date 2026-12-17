@@ -4,6 +4,7 @@ local UI = require("urhox-libs/UI")
 local AnglerView = require("AnglerView")
 local FishingAudio = require("FishingAudio")
 local GripMeter = require("GripMeter")
+local FishPortraits = require("FishPortraits")
 local GameData = require("GameData")
 local PlayerState = require("PlayerState")
 local FishingSession = require("FishingSession")
@@ -78,6 +79,47 @@ local function Button(text, id, action, ghost)
     }
 end
 
+-- 图鉴缩略图：用 FishPortraits 的 3D 低多边形模型绘制鱼
+local ThumbColors = {}
+local function ThumbColor(c, a)
+    local key = c * 256 + math.floor(a or 255)
+    if not ThumbColors[key] then
+        ThumbColors[key] = nvgRGBA(c >> 16, c >> 8 & 255, c & 255, key & 255)
+    end
+    return ThumbColors[key]
+end
+local FishThumb = UI.Widget:Extend("FishThumb")
+function FishThumb:Render(vg)
+    local l = self:GetAbsoluteLayout()
+    if l.w <= 0 or l.h <= 0 then return end
+    local m = FishPortraits.Project(self.fishId, self.mutation or "normal", 0)
+    if not m then return end
+    nvgSave(vg)
+    nvgTranslate(vg, l.x + l.w / 2, l.y + l.h / 2)
+    local scale = math.min(l.w / 176, l.h / 104) * 0.92
+    nvgScale(vg, scale, scale)
+    nvgTranslate(vg, -80, -46)
+    local p = {}
+    function p.poly(c, ...)
+        local args = { ... }
+        if #args < 6 then return end
+        nvgBeginPath(vg)
+        nvgMoveTo(vg, args[1], args[2])
+        for i = 3, #args, 2 do nvgLineTo(vg, args[i], args[i + 1]) end
+        nvgClosePath(vg)
+        nvgFillColor(vg, ThumbColor(c))
+        nvgFill(vg)
+    end
+    function p.oval(c, a, x, y, w, h)
+        nvgBeginPath(vg)
+        nvgEllipse(vg, x, y, w, h)
+        nvgFillColor(vg, ThumbColor(c, a))
+        nvgFill(vg)
+    end
+    FishPortraits.Draw(p, m)
+    nvgRestore(vg)
+end
+
 local function Rod() return GameData.rodById[player.equippedRod] end
 local function LineDef() return GameData.lineById[player.equippedLine] end
 local function HookDef() return GameData.hookById[player.equippedHook] end
@@ -102,6 +144,18 @@ local function SaveNow() SaveLoad.Save(player) end
 
 local function Vibrate(kind)
     if player.vibration and sdk then sdk:VibrateShort(kind or "light") end
+end
+
+-- 鱼的大小档位：1 小鱼 / 2 中鱼 / 3 大鱼
+local function FishTier(fish)
+    local r = fish and fish.rarity or "common"
+    if r == "legendary" or r == "mythic" or r == "secret" then return 3 end
+    if r == "rare" or r == "epic" then return 2 end
+    return 1
+end
+
+local function VibrateBig()
+    if player.vibration and sdk then sdk:VibrateLong() end
 end
 
 
@@ -227,6 +281,7 @@ local function FinishFishing()
         toast = "图鉴集齐！+" .. total .. " 金币"
     end
     Vibrate("medium")
+    if FishTier(session.fish) >= 3 then VibrateBig() end
     SaveNow()
 end
 
@@ -487,14 +542,16 @@ local function Collection()
                 local maxW = player:GetMaxWeight(fish.id)
                 local mutation = player:GetBestMutation(fish.id)
                 local row = {
-                    Label(fish.name, 12, C.ink, { whiteSpace = "nowrap" }),
-                    Label(GameData.rarityLabel[fish.rarity], 10, RARITY_COLOR[fish.rarity], { whiteSpace = "nowrap" }),
-                    Label("最大 " .. maxW .. " 斤", 10, C.sub, { whiteSpace = "nowrap" }),
+                    FishThumb { fishId = fish.id, mutation = mutation, width = 50, height = 50, flexShrink = 0 },
+                    UI.Panel { flexGrow = 1, flexBasis = 0, minWidth = 0, gap = 2, children = {
+                        Label(fish.name, 12, C.ink, { whiteSpace = "nowrap" }),
+                        Label(GameData.rarityLabel[fish.rarity] .. " · 最大 " .. maxW .. " 斤", 10, RARITY_COLOR[fish.rarity], { whiteSpace = "nowrap" }),
+                    } },
                 }
                 if mutation ~= "normal" and GameData.mutationById[mutation] then
                     row[#row + 1] = Label(GameData.mutationById[mutation].name, 10, MUTATION_COLOR[mutation], { whiteSpace = "nowrap" })
                 end
-                children[#children + 1] = Row(row, 8)
+                children[#children + 1] = Row(row, 10)
             else
                 children[#children + 1] = Label("？？？", 12, C.sub, {})
             end
@@ -814,8 +871,14 @@ local function FishingRoot()
             if session.mutation ~= "normal" then title = GameData.mutationById[session.mutation].name .. " " .. title end
             detail = session.weight .. " 斤  ·  " .. session.caughtValue .. " 金币  ·  已收入背包"
         end
-        local info = { Label(title,20,gold,{textAlign="center",fontWeight="bold"}),
-            Label(detail,13,ivory,{textAlign="center"}) }
+        local info = {}
+        if caught and FishTier(fish) >= 3 then
+            local r = fish.rarity
+            local slogan = r == "secret" and "秘藏巨物！" or (r == "mythic" and "神话降临！" or "传说上钩！")
+            info[#info + 1] = Label(slogan, 30, gold, { textAlign = "center", fontWeight = "bold" })
+        end
+        info[#info + 1] = Label(title, caught and FishTier(fish) >= 3 and 24 or 20, gold, { textAlign = "center", fontWeight = "bold" })
+        info[#info + 1] = Label(detail, 13, ivory, { textAlign = "center" })
         if #lastAchievements>0 then
             local names = {}
             for _,ach in ipairs(lastAchievements) do names[#names+1]=ach.name end
@@ -920,7 +983,7 @@ function HandleUpdate(eventType, eventData)
         local phase = session.phase
         session:Tick(dt)
         if phase == "waiting" and session.phase == "biting" then
-            Vibrate("light")
+            if FishTier(session.fish) >= 3 then VibrateBig() else Vibrate("light") end
         end
         if phase == "reeling" and session.phase == "grip" then
             pointer, screen, rebuild = nil, "grip", true
