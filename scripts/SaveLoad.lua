@@ -11,7 +11,7 @@ local FIELDS = {
     "equippedRod", "equippedLine", "equippedHook", "equippedFloat", "equippedBait",
     "baitCount", "rodEnhance", "selectedLocation", "unlockedLocations", "locationMode",
     "caught", "maxWeight", "maxWeightEver", "caughtLegendary", "caughtMutation", "bestMutation",
-    "inventory", "aquarium", "collectionRewards", "unlockedAchievements", "seenTutorial", "vibration", "volume", "muted",
+    "inventory", "aquarium", "catchPosters", "collectionRewards", "unlockedAchievements", "seenTutorial", "vibration", "volume", "muted",
 }
 
 --- 保存玩家状态，返回是否成功。
@@ -44,7 +44,7 @@ function SaveLoad.Load(player)
         return false
     end
     for _, key in ipairs(FIELDS) do
-        if data[key] ~= nil then
+        if data[key] ~= nil and (key ~= "catchPosters" or type(data[key]) == "table") then
             player[key] = data[key]
         end
     end

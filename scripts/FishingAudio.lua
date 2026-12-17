@@ -1,4 +1,5 @@
 -- 只在钓点播放水岸环境音。收线共用一个声源，避免连续点按时叠音。
+local CatchHighlight = require("CatchHighlight")
 local FishingAudio = {}
 FishingAudio.__index = FishingAudio
 
@@ -53,10 +54,16 @@ end
 function FishingAudio:Update(dt, screen, session)
     local atWater = screen == "fishing" or screen == "grip" or screen == "bait" or screen == "result"
     local phase = atWater and session.phase or nil
+    local highlight = (phase == "grip" or phase == "result") and session.grip and session.grip.highlight
+    if phase == "grip" and session.grip and session.grip.liftDuration then
+        phase = session.grip.age < CatchHighlight.breakAt and "lifting" or "breakwater"
+    end
     if phase == "jump" and session.grip.flight >= 0.7 then phase = "splashback" end
     local pulling = phase == "reeling" and session.holding
     local channels = self.channels
-    fade(channels.shore, atWater and 1 or 0, dt, atWater and 1.6 or 0.85)
+    local celebration = phase == "result" and highlight and session.result == "caught"
+    local duck = celebration and (session.resultTime or 0) < .42
+    fade(channels.shore, duck and .35 or atWater and 1 or 0, dt, duck and .11 or atWater and 1.6 or .85)
     fade(channels.reel, pulling and 1 or 0, dt, pulling and 0.075 or 0.055)
     -- 大鱼遛鱼时紧张 BGM 渐入
     local r = phase == "reeling" and session.fish and session.fish.rarity or ""
@@ -65,7 +72,14 @@ function FishingAudio:Update(dt, screen, session)
 
     if phase == self.phase then return end
     local event
-    if phase == "casting" then
+    if phase == "breakwater" then
+        event = highlight and "splash" or session.fish.rarity == "secret" and "bigcatch" or "catch"
+    elseif celebration then
+        event = session.fish.rarity == "mythic" and "bigcatch" or "reward"
+        local ch = channels[event] or channels.bigcatch
+        if ch then ch.source:Play(ch.sound, 0, ch.level * .48) end
+        event = nil
+    elseif phase == "casting" then
         event = "cast"
     elseif phase == "waiting" and self.phase == "casting" then
         event = "splash"

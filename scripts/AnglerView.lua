@@ -2,6 +2,7 @@
 -- 直接投影到 UI 的 NanoVG 画布，和触控坐标使用同一套安全区布局。
 local UI = require("urhox-libs/UI")
 local Portraits = require("FishPortraits")
+local CatchHighlight = require("CatchHighlight")
 local View = UI.Widget:Extend("AnglerView")
 local sin, cos, pi, abs = math.sin, math.cos, math.pi, math.abs
 local colors = {}
@@ -247,7 +248,7 @@ local function hands(b,h,x,y,flip,open)
     b.line(0xFFD1A0,190,3,x+flip*9,y-23,x-flip*1,y-29)
 end
 
-local function rod(b,s,t,h,x,y)
+local function rod(b,s,t,h,x,y,haul)
     local reel = s.phase=="reeling"
     local load = reel and s.tension or 0
     local cast = s.phase=="casting" and s.castTimer or 0
@@ -259,10 +260,15 @@ local function rod(b,s,t,h,x,y)
     local ry = .745*h - lift*63 - jerk*44 + sin(t*1.8)*3
     local tipX=145+lift*233+s.rodX*68 + s.fishX*45 + snap*48
     local tipY=h*.265 - lift*h*.25 + flex*.8 - jerk*h*.15 + sin(t*2)*3
+    if haul then
+        rx, ry = 316 + 20*haul, h*(.74 - .14*haul)
+        tipX, tipY = 156 + 145*haul, h*(.35 - .39*haul)
+        flex = 36*(1-haul)
+    end
     local function shaft(f)
         return rx+(tipX-rx)*f, ry+(tipY-ry)*f-4*f*(1-f)*flex
     end
-    local slack = reel and (1-load)*16 or 29
+    local slack = haul and 2 or (reel and (1-load)*16 or 29)
     local u,v=tipX,tipY
     for i=1,16 do
         local f=i/16
@@ -381,12 +387,64 @@ local function water(b,s,t,h)
 end
 
 -- 鱼在掌心腾跃，鱼尾和胸鳍独立摆动。跳脱后沿抛物线落回远处的水面。
+local function shade(vg, tint, alpha)
+    nvgBeginPath(vg)
+    nvgRect(vg, -220, -300, 840, 2400)
+    nvgFillColor(vg, color(tint, alpha))
+    nvgFill(vg)
+end
+
+local function burst(b, theme, x, y, power, alpha)
+    b.oval(theme.light, alpha, x, y, 25 + 135*power, 5 + 32*power, 2)
+    b.oval(theme.burst, alpha*.55, x, y, 16 + 104*power, 3 + 24*power, 1)
+    for i = 1, 23 do
+        local angle = i*2.4
+        local radius = 17 + power*(42 + i%7*14)
+        local u, v = x+cos(angle)*radius, y+sin(angle)*radius*.5
+        b.line(i%3 == 0 and theme.burst or theme.light, alpha, i%4+1,
+            u, v, u+cos(angle)*(3+i%6), v+sin(angle)*(3+i%6))
+    end
+end
+
+local function leapingFish(vg, b, s, h, age, theme, poster)
+    local waterY = h*.63
+    local elapsed = math.max(0, age-CatchHighlight.breakAt)
+    local rise = math.min(1, elapsed/.37)
+    local ease = 1 - (1-rise)^3
+    local x = 200 - 24*(1-ease)
+    local y = waterY - h*.25*ease
+    local scale = 1.12 + .48*ease
+    local tilt = -.65 + .48*ease
+    if not poster then
+        local lift = math.min(1, age/.34)
+        rod(b,s,age,h,x,y,1-(1-lift)^2)
+    end
+    if age < CatchHighlight.breakAt then return end
+    local spray = math.min(1, elapsed/.65)
+    splash(b, x, waterY, spray)
+    burst(b, theme, x, waterY, spray, poster and 210 or 250*(1-spray))
+    if poster then
+        b.oval(theme.light, 62, x, y, 166, 90, 2)
+        b.oval(theme.burst, 90, x, y, 159, 83, 1)
+        burst(b, theme, x, y, .78, 170)
+        scale, tilt = 1.92, -.19
+    end
+    local model = Portraits.Project(s.lesson and "lake_red" or s.fish.id,s.mutation,7*sin(elapsed*11))
+    nvgSave(vg)
+    nvgTranslate(vg,x,y)
+    nvgRotate(vg,tilt)
+    nvgScale(vg,scale,scale)
+    nvgTranslate(vg,-80,-46)
+    Portraits.Draw(b,model)
+    nvgRestore(vg)
+end
+
 local function inHands(vg,b,s,t,h)
     local g = s.grip
     local flying = s.phase == "jump"
     local won = s.result == "caught"
     local flight = math.min(1,(g.flight or 0)/.72)
-    local lift = math.max(0,1-g.age/.55)^2
+    local lift = g.highlight and 0 or math.max(0,1-g.age/.55)^2
     local rest = h*.385
     local hop = 0
     if not flying and not won then
@@ -440,9 +498,14 @@ end
 
 function View:Render(vg)
     local l,s = self:GetAbsoluteLayout(),self.session
+    local poster = self.poster
     if l.w<=0 or l.h<=0 then return end
     local h=math.max(680,400*l.h/l.w)
-    local t=self.clock
+    local t = poster and .7 or self.clock
+    local theme = s.grip and s.grip.highlight
+    local outing = s.phase == "grip" and s.grip.age < s.grip.liftDuration
+    local impact = theme and s.result == "caught" and math.min(1, s.resultTime/.5)
+    if impact and s.resultTime < .15 then t = 0 end
     nvgSave(vg)
     nvgIntersectScissor(vg,l.x,l.y,l.w,l.h)
     nvgTranslate(vg,l.x,l.y)
@@ -458,6 +521,7 @@ function View:Render(vg)
             zoom = 1.32
         end
     end
+    if outing then zoom = 1 + .32*math.min(1, s.grip.age/.38) end
     if zoom ~= 1 then
         local cx, cy = 200, h * 0.5
         nvgTranslate(vg, cx * (1 - zoom), cy * (1 - zoom))
@@ -474,7 +538,22 @@ function View:Render(vg)
         b.poly(c[4],x-5,h,u,y,x+6,h)
         b.line(c[7],110,1.3,x,h,u,y)
     end
-    if s.phase=="grip" or s.phase=="jump" or s.result=="caught" then
+    if outing or poster then
+        local age = poster and CatchHighlight.freezeAt or s.grip.age
+        local showcase = poster or s.fish.rarity == "mythic"
+        if theme and showcase then shade(vg, theme.shadow, poster and 162 or 105*math.min(1,age/.18)) end
+        if outing and showcase and age > CatchHighlight.breakAt then
+            local shake = math.max(0,1-(age-CatchHighlight.breakAt)/.16)
+            nvgTranslate(vg, shake*4*sin(age*88), shake*3*cos(age*79))
+        end
+        leapingFish(vg,b,s,h,age,theme or CatchHighlight.water,poster)
+    elseif s.phase=="grip" or s.phase=="jump" or s.result=="caught" then
+        if impact and impact < 1 then
+            burst(b, theme, 200, h*.385, impact, 215*(1-impact))
+        elseif theme and s.phase == "jump" then
+            local fall = math.min(1,(s.grip.flight or 0)/.7)
+            burst(b, theme, 190-65*fall, h*(.37+.18*fall), .13, 140*(1-fall))
+        end
         inHands(vg,b,s,t,h)
     elseif s.result=="slipped" then
         b.oval(0xBCF9F5,140,125,h*.55,42+8*sin(t*3),9,1.6)
@@ -486,8 +565,8 @@ function View:Render(vg)
     nvgRestore(vg)
 end
 
-return function(session)
+return function(session, poster)
     local view=View {id="angler-view",position="absolute",left=0,right=0,top=0,bottom=0,pointerEvents="none"}
-    view.session,view.clock=session,0
+    view.session,view.clock,view.poster=session,0,poster
     return view
 end
