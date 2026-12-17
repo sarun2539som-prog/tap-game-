@@ -71,11 +71,13 @@ local halfHeight = {
     round=25, carp=21, slim=11, long=15, flat=21, sun=31, perch=22, shark=17,
     eel=10, newt=14, ray=17, frog=24, turtle=25, spirit=29,
 }
-function Portraits.Support(id)
-    local kind = (shapes[id] or shapes.crucian)[1]
-    if kind=="jelly" or kind=="squid" or kind=="octopus" or kind=="spirit" then return 49, 46 end
-    return (kind=="eel" or kind=="slim") and 66 or 76, (halfHeight[kind] or 19)*1.52+10
-end
+-- 两个承托截面选在躯干上，避开吻部、尾柄与鳍。
+local supports = {
+    jelly={57,103}, octopus={59,101}, squid={59,101}, spirit={59,101},
+    ray={38,82}, shrimp={38,94}, mermaid={45,93}, eel={43,103},
+    newt={41,100}, turtle={43,102}, frog={43,102}, bill={48,99}, sail={48,99},
+}
+local defaultSupports = {37,97}
 
 local function clamp(v) return math.max(0, math.min(255, math.floor(v+.5))) end
 local function rgb(r,g,b) return (clamp(r)<<16) | (clamp(g)<<8) | clamp(b) end
@@ -94,7 +96,7 @@ local function build(id,mutation)
     elseif mutation=="mythic" then base,fin=0xA957C8,0xF4779E
     elseif mutation=="shiny" then belly,fin=0xC0FFFC,0x39BADE end
     local dark=mix(base,0x211C31,.51)
-    local m={points={},faces={},eyes={},visible={}}
+    local m={points={},faces={},eyes={},visible={},supports=supports[kind] or defaultSupports}
     local function vertex(x,y,z,flex)
         local v={x=x,y=y,z=z,flex=flex or 0}
         m.points[#m.points+1]=v
@@ -127,6 +129,7 @@ local function build(id,mutation)
                             col=paint((u.x+v.x+w.x)/3,(u.y+v.y+w.y)/3,i,j)
                         end
                         face(u,v,w,col,layer)
+                        m.faces[#m.faces].body = true
                     end
                     if i%2==0 then facet(a,b,c);facet(a,c,d)
                     else facet(a,b,d);facet(d,b,c) end
@@ -298,7 +301,23 @@ local function shade(face,a,b,c)
     return rgb(face[4]*k+gleam,face[5]*k+gleam*.94,face[6]*k+gleam*.76)
 end
 
-function Portraits.Draw(p,id,mutation,swing)
+-- 求投影后三角面与竖直截线相交处的最低点。只采样躯干，甩尾时手不会被尾鳍带走。
+local function underside(edgeX, low, a, b)
+    if (a.u <= edgeX and b.u > edgeX) or (b.u <= edgeX and a.u > edgeX) then
+        local t = (edgeX - a.u) / (b.u - a.u)
+        return math.max(low, a.v + t * (b.v - a.v))
+    end
+    return low
+end
+
+local function supportAt(x, low, a, b, c)
+    if x < math.min(a.u,b.u,c.u) or x > math.max(a.u,b.u,c.u) then return low end
+    low = underside(x,low,a,b)
+    low = underside(x,low,b,c)
+    return underside(x,low,c,a)
+end
+
+function Portraits.Project(id,mutation,swing)
     if not current or current.id~=id or current.mutation~=mutation then
         current=build(id,mutation)
         current.id,current.mutation=id,mutation
@@ -319,17 +338,28 @@ function Portraits.Draw(p,id,mutation,swing)
         v.u,v.v=80+v.X*perspective,46+v.Y*perspective
     end
     local count=0
+    local left, right = 0, 0
     for _,face in ipairs(m.faces) do
         local a,b,c=face[1],face[2],face[3]
         local cross=(b.u-a.u)*(c.v-a.v)-(b.v-a.v)*(c.u-a.u)
         if math.abs(cross)>.02 then
+            if face.body then
+                left = supportAt(m.supports[1],left,a,b,c)
+                right = supportAt(m.supports[2],right,a,b,c)
+            end
             face.depth=(a.Z+b.Z+c.Z)/3+face[7]*50
             count=count+1
             m.visible[count]=face
         end
     end
     for i=#m.visible,count+1,-1 do m.visible[i]=nil end
+    m.left, m.right, m.beat = left, right, beat
     table.sort(m.visible,nearLast)
+    return m
+end
+
+function Portraits.Draw(p,m)
+    local mutation, beat = m.mutation, m.beat
     for _,face in ipairs(m.visible) do
         local a,b,c=face[1],face[2],face[3]
         local tint=shade(face,a,b,c)

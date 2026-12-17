@@ -222,7 +222,11 @@ local function hands(b,h,x,y,flip,open)
         limb(b,h,p,(x-200+flip*a)*z/340,(y-h*.5+d)*z/340,z,r*z/340,
             (x-200+flip*u)*w/340,(y-h*.5+v)*w/340,w,q*w/340)
     end
-    bone(coat,141,197,164,65,48,56,259,37)
+    if open then
+        bone(coat,246,355,205,94,48,56,259,37)
+    else
+        bone(coat,141,197,164,65,48,56,259,37)
+    end
     bone(leather,64,79,249,44,34,40,279,37)
     bone(brass,53,64,253,42,48,58,257,41)
     bone(leather,41,48,264,34,4,0,316,32)
@@ -393,37 +397,35 @@ local function inHands(vg,b,s,t,h)
         end
         if g.feedback == "miss" then hop = hop + 22*sin(pi*g.pause/.38) end
     end
-    local spread,depth = Portraits.Support(s.fish.id)
-    local handY = rest+depth+lift*h*.37-hop*.16+flight*h*.42
     local swing = sin(t*(won and 4 or 15))
     local side = hop*.1*swing
-    hands(b,h,200-spread+side,handY,-1,true)
-    hands(b,h,200+spread+side,handY,1,true)
+    local model = Portraits.Project(s.fish.id,s.mutation,swing*(won and 2 or 8))
+    local size = 1.88*(1-lift*.55)
+    local angle = swing*(won and .012 or .055)
+    local baseY = rest+lift*h*.37
+    -- 手掌先画在鱼后方。左右手各贴合当地鱼腹，鱼跳起时只轻微跟随。
+    local function cradle(dir, u, v)
+        local dx,dy = (u-80)*size,(v-46)*size
+        local x = dx*cos(angle)-dy*sin(angle)
+        local y = dx*sin(angle)+dy*cos(angle)
+        local center = 200 + side + dir*math.max(32,dir*x)
+        hands(b,h,center,baseY+y+30-hop*.12+flight*h*.42,dir,true)
+    end
+    cradle(-1,model.supports[1],model.left)
+    cradle(1,model.supports[2],model.right)
     if flight < 1 then
         local x = 200+side-75*flight
-        local y = rest+lift*h*.37-hop+(h*.55-rest)*flight-h*.22*4*flight*(1-flight)
-        local scale = 1.88*(1-lift*.55)*(1-flight*.78)
+        local y = baseY-hop+(h*.55-rest)*flight-h*.22*4*flight*(1-flight)
+        local scale = size*(1-flight*.78)
         nvgSave(vg)
         nvgTranslate(vg,x,y)
         -- 起跳抬头，过最高点后转向水面。
         local pitch = flying and (1.15 - 2.42*flight)*math.min(1,flight*6) or 0
-        nvgRotate(vg,pitch-hop*.007+swing*(won and .012 or .055))
+        nvgRotate(vg,pitch-hop*.007+angle)
         nvgScale(vg,scale,scale)
         nvgTranslate(vg,-80,-46)
-        Portraits.Draw(b,s.fish.id,s.mutation,swing*(won and 2 or 8))
+        Portraits.Draw(b,model)
         nvgRestore(vg)
-        -- 最前面的手指压在鱼腹前，离手后不再跟随鱼。
-        if flight == 0 then
-            for _,dir in ipairs({-1,1}) do
-                for i=0,2 do
-                    local u = 200+side+dir*(spread-12+i*12)
-                    local v = handY-18+3*i
-                    b.line(0xA45436,255,12,u,v+10,u-dir*5,v)
-                    b.line(0xF9A46D,255,10,u,v+8,u-dir*5,v-1)
-                    b.oval(0xFFD2A2,255,u-dir*5,v-2,4.8,4.3)
-                end
-            end
-        end
     end
     if flying then
         local p = ((g.flight or 0)-.7)/.35

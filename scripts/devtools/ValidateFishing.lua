@@ -139,6 +139,18 @@ local function TestSessionEscape()
     V.assert(loose.result=="escaped","持续放线脱钩")
 end
 
+local function TestHandSupport(fish)
+    local portraits = require("FishPortraits")
+    local ok = true
+    for _,swing in ipairs({-8,0,8}) do
+        local model = portraits.Project(fish.id,"shiny",swing)
+        ok = ok and model.supports[1] < model.supports[2]
+            and model.left > 0 and model.left < 92
+            and model.right > 0 and model.right < 92
+    end
+    V.assert(ok,"双手托住鱼腹：" .. fish.id)
+end
+
 local function TestAllFish()
     for _,fish in ipairs(GameData.fish) do
         local s = FishingSession.New(BuildConfig(function() return .5 end))
@@ -292,6 +304,15 @@ local function TestAudio()
     mix:Update(1, "inventory", s)
     V.assert(not shore.active and not reel.active, "离开钓点淡出并停播")
     mix:Stop()
+end
+
+-- 与下方从第 90 帧开始的交互检查错开，同帧注册会覆盖已有回调。
+local supportFrame = 91
+for _,list in ipairs({GameData.fish, GameData.eventFish}) do
+    for _,fish in ipairs(list) do
+        V.atFrame(supportFrame,function() TestHandSupport(fish) end)
+        supportFrame = supportFrame + 3
+    end
 end
 
 V.atFrame(10, function()
