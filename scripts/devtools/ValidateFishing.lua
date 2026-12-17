@@ -53,35 +53,76 @@ local function BuildConfig(random)
     }
 end
 
+local function fight()
+    local s = FishingSession.New(BuildConfig(function() return 0 end))
+    V.assert(s.phase=="idle" and not s:Cast(), "未蓄力不能直接抛竿")
+    V.assert(s:Charge(), "按下蓄力")
+    s:Tick(.3)
+    s:CancelInput()
+    V.assert(s.phase=="idle" and s.power==0, "取消手势恢复待机")
+    s:Aim(2)
+    V.assert(s.aim==1, "视角有边界")
+    s:Aim(.4)
+    s:Charge()
+    s:Tick(1.2)
+    V.assert(s:Cast() and s.distance==30 and not s:Cast(), "满力抛出 30 米且不能重复抛")
+    s:Tick(1)
+    V.assert(s.phase=="waiting" and s.waitTimer<2.5 and not s:Hook(), "命中鱼群加速等待，提前提竿无效")
+    s:Tick(s.waitTimer)
+    V.assert(s.phase=="biting", "进入咬钩")
+    s:Tick(s.biteTimer)
+    V.assert(s.phase=="waiting", "错过咬钩继续等待")
+    s:Tick(s.waitTimer)
+    V.assert(s:Hook() and s.phase=="reeling", "上滑提竿")
+    return s
+end
+
 local function TestSessionCatch()
-    -- random 0.5：zone 与 bobber 都落在 0.5，必然命中绿区
-    local session = FishingSession.New(BuildConfig(function() return 0.5 end))
-    V.assert(session.phase == "idle", "初始 idle")
-    V.assert(session:Start() and session.phase == "casting", "开始进入抛竿")
-    session:Tick(1.0)
-    V.assert(session.phase == "waiting" and session.fish ~= nil, "抛竿后等待并抽到鱼")
-    session:Tick(session.waitTimer)
-    V.assert(session.phase == "biting", "等待结束咬钩")
-    V.assert(session:Hook() and session.phase == "reeling", "咬钩收线进入拉扯")
-    local fish = session.fish
-    for i = 1, fish.stamina do
-        V.assert(session:Reel(), "收线命中：" .. i)
+    local s = fight()
+    for i=1,100 do
+        s:Pull(s.tension<.62,s.fishX)
+        s:Tick(.05)
+        if s.phase=="result" then break end
     end
-    V.assert(session.phase == "result" and session.result == "caught", "捕获成功")
-    V.assert(session.weight >= fish.weightMin and session.weight <= fish.weightMax, "重量在范围内")
-    V.assert(session.caughtValue > 0, "价值为正")
+    V.assert(s.result=="caught" and s.caughtValue>0 and s.weight>0,"跟鱼左右移动并控制拉力成功捕获")
+    local caught = s.caughtValue
+    s:Tick(80)
+    V.assert(s.caughtValue==caught and not s:Hook(),"捕获后不重复结算")
+    local short = FishingSession.New(BuildConfig())
+    short:Charge()
+    short:Tick(.1)
+    short:Cast()
+    V.assert(short.distance < s.distance, "短按近抛")
 end
 
 local function TestSessionEscape()
-    -- random 0.0：zone 落到 0.15，bobber 在 0.5，必然错位 -> 断线
-    local session = FishingSession.New(BuildConfig(function() return 0.0 end))
-    session:Start()
-    session:Tick(1.0)
-    session:Tick(10.0)
-    V.assert(session.phase == "biting", "进入咬钩")
-    session:Hook()
-    for _ = 1, 5 do session:Reel() end
-    V.assert(session.phase == "result" and session.result == "line_broke", "5 次错位后断线")
+    local hard = fight()
+    hard:Pull(true,1)
+    hard:Tick(6)
+    V.assert(hard.result=="line_broke","逆向硬拉断线")
+    local loose = fight()
+    loose:Tick(4)
+    V.assert(loose.result=="escaped","持续放线脱钩")
+end
+
+local function TestAllFish()
+    for _,fish in ipairs(GameData.fish) do
+        local s = FishingSession.New(BuildConfig(function() return .5 end))
+        s:Charge()
+        s:Cast()
+        s:Tick(1)
+        s:Tick(s.waitTimer)
+        s.fish = fish
+        s:Hook()
+        -- 固定时间步跟鱼，拉力靠近危险区时松手，降下来后继续。
+        for _=1,450 do
+            local hold = s.tension < .22 or (s.holding and s.tension < .62)
+            s:Pull(hold,s.fishX)
+            s:Tick(1/30)
+            if s.phase=="result" then break end
+        end
+        V.assert(s.result=="caught","基础装备能钓起：" .. fish.id)
+    end
 end
 
 local function TestPlayerState()
@@ -142,6 +183,7 @@ V.atFrame(10, function()
     TestGameData()
     TestSessionCatch()
     TestSessionEscape()
+    TestAllFish()
     TestPlayerState()
     V.assert(Find("go-fish") ~= nil, "首页「去钓鱼」按钮存在")
     V.assert(Find("go-shop") ~= nil, "首页「商店」按钮存在")
@@ -153,39 +195,70 @@ V.atFrame(20, function()
     V.assert(Find("go-lake") ~= nil, "场地列表显示湖泊入口")
     V.assert(Find("unlock-river") ~= nil, "河流显示解锁按钮")
 end)
-V.atFrame(25, function() Click("go-lake") end)
-V.atFrame(30, function()
-    V.assert(Find("hook-button") ~= nil, "进入钓鱼场景显示收线按钮")
-    V.assert(Find("fishing-text") ~= nil, "钓鱼场景显示状态文案")
+V.atFrame(23, function() Click("go-lake") end)
+V.atFrame(25, function() Click("back-locations") end)
+V.atFrame(27, function() Click("go-lake") end)
+local function Point(id,event,x,y)
+    local node = Find(id)
+    if not node then V.assert(false,"缺失手势区域 "..id); return end
+    node.props[event]({pointerId=1,x=x,y=y,isPrimary=true},node)
+end
+
+V.atFrame(30,function()
+    V.assert(Find("angler-view") and Find("fishing-text")~=nil,"进入第一人称钓鱼")
+    Click("change-bait")
+end)
+V.atFrame(34,function()
+    for _,bait in ipairs(GameData.baits) do
+        V.assert(Find("bait-"..bait.id)~=nil,"换饵列表："..bait.id)
+    end
+    Click("bait-worm")
+end)
+local game
+V.atFrame(38,function()
+    game=Find("angler-view").session
+    game.random=function() return .01 end
+    game.shoal=.4
+    Point("water-touch","onPointerDown",180,300)
+    Point("water-touch","onPointerMove",125,300)
+    Point("water-touch","onPointerUp",125,300)
+    V.assert(game.aim>0,"滑动视角")
+    Point("rod-action","onPointerDown",80,20)
+    Point("rod-action","onPointerCancel",80,20)
+    V.assert(game.phase=="idle","手势取消不抛竿")
+    Point("rod-action","onPointerDown",80,20)
+end)
+V.atFrame(85,function()
+    V.assert(game.phase=="charging" and game.power>0,"按住持续蓄力")
+    Point("rod-action","onPointerUp",80,20)
+    V.assert(game.phase=="casting","松手抛竿")
 end)
 
--- 轮询收线：反复点 hook-button 直到咬钩触发，再反复点 reel-button 直到出结果
-local resultEntered = false
-for frame = 35, 600, 8 do
-    V.atFrame(frame, function()
-        if resultEntered then return end
-        if Find("again-button") ~= nil then
-            resultEntered = true
-            return
-        end
-        if Find("reel-button") ~= nil then
-            Click("reel-button")
-            return
-        end
-        if Find("hook-button") ~= nil then
-            Click("hook-button")
+local entered,hooked,holding = false,false,false
+for frame=90,600,3 do
+    V.atFrame(frame,function()
+        if entered then return end
+        if Find("again-button") then entered=true; return end
+        if game.phase=="biting" then
+            Point("water-touch","onPointerDown",190,420)
+            Point("water-touch","onPointerMove",190,340)
+            hooked=game.phase=="reeling"
+        elseif game.phase=="reeling" then
+            if not holding and game.tension<.52 then
+                Point("rod-action","onPointerDown",100,20)
+                holding=true
+            elseif holding and game.tension>.65 then
+                Point("rod-action","onPointerUp",100,20)
+                holding=false
+            end
         end
     end)
 end
-
-V.atFrame(610, function()
-    V.assert(resultEntered, "UI 链路走通：钓鱼→咬钩收线→拉扯→结果页")
-    V.assert(Find("inventory-button") ~= nil, "结果页有「去卖鱼」入口")
+V.atFrame(610,function()
+    V.assert(hooked,"上滑手势进入遛鱼")
+    V.assert(entered and game.result=="caught","交互链路成功钓到鱼")
+    V.assert(Find("fish-sprite")~=nil and Find("inventory-button")~=nil,"举鱼展示和背包入口")
 end)
-
-V.atFrame(615, function() Click("inventory-button") end)
-V.atFrame(625, function()
-    V.assert(Find("back-home") ~= nil, "进入背包界面")
-end)
-
-V.atFrame(640, function() V.finish() end)
+V.atFrame(615,function() Click("inventory-button") end)
+V.atFrame(625,function() V.assert(Find("back-home")~=nil,"进入背包界面") end)
+V.atFrame(640,function() V.finish() end)

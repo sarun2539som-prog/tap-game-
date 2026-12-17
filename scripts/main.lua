@@ -1,6 +1,7 @@
 -- 钓鱼游戏入口。基于 urhox-libs/UI 构建界面；FishingSession 承载单局规则，
 -- PlayerState 承载进度，SaveLoad/Weather 提供存档、天气。
 local UI = require("urhox-libs/UI")
+local AnglerView = require("AnglerView")
 local GameData = require("GameData")
 local PlayerState = require("PlayerState")
 local FishingSession = require("FishingSession")
@@ -24,16 +25,6 @@ local RARITY_COLOR = {
 local MUTATION_COLOR = {
     shiny = {120, 200, 220, 255}, giant = {220, 130, 60, 255},
     golden = {230, 190, 40, 255}, mythic = {200, 80, 200, 255},
-}
-
--- 钓点 → 背景/波光图文件名
-local LOCATION_BG = {
-    lake = { bg = "lake_bg", glint = "lake_glint" },
-    river = { bg = "river_bg", glint = "river_glint" },
-    coast = { bg = "coast_bg", glint = "coast_glint" },
-    deep_sea = { bg = "deep_sea_bg", glint = "deep_sea_glint" },
-    swamp = { bg = "swamp_bg", glint = "swamp_glint" },
-    ice_lake = { bg = "ice_bg", glint = "ice_glint" },
 }
 
 -- 鱼 id → 图文件名（60 种鱼全部精确映射）
@@ -75,17 +66,11 @@ local session = FishingSession.New()
 local root = nil
 local screen = "home"
 local shopTab = "rod"
-local showTutorial = false
 local lastAchievements = {}
 local toast = nil
 local rebuild = false
-local waterTime = 0
-local bobberPhase = ""
-local fishAnimated = false
-local catchAnimating = false
 local lastWidth, lastHeight = 0, 0
-local lastBar, lastStamina, lastTension, lastFishingText = "", "", "", ""
-local lastPhase = "idle"
+local lastHint, lastAction
 
 local function Label(text, size, color, extra)
     local props = {
@@ -145,12 +130,14 @@ local function Vibrate(kind)
 end
 
 -- 音效播放（独立音频场景 + SoundSource）
-local sfxNode = nil
+local audioScene, sfxNode
 local function PlaySfx(name, gain)
     if not sfxNode then return end
+    local sound = cache:GetResource("Sound", "audio/sfx/" .. name .. ".wav")
+    if not sound then return end
     local src = sfxNode:CreateComponent("SoundSource")
     src.autoRemoveMode = REMOVE_COMPONENT
-    src:Play(cache:GetResource("Sound", "audio/sfx/" .. name .. ".wav"), 0, gain or 0.8)
+    src:Play(sound, 0, gain or 0.8)
 end
 
 local function GoHome() screen = "home"; rebuild = true end
@@ -165,151 +152,122 @@ local function GoRecords()
 end
 local function GoAquarium() screen = "aquarium"; rebuild = true end
 
+local pointer
 local function BeginFishing(locationId)
     player:SelectLocation(locationId)
     if player:InventoryCount() >= INVENTORY_CAPACITY then
         toast = "背包满了，先去卖鱼吧"
-        screen = "inventory"
-        rebuild = true
+        GoInventory()
         return
     end
-    if not player:CanUseBait(player.equippedBait) then
-        player.equippedBait = "worm"
-    end
-    player:ConsumeBait(player.equippedBait)
-    local location = GameData.locationById[locationId]
-    local weather = Weather.GetCurrent(locationId)
-    local eventFish = nil
-    local hour = Weather.BeijingHour()
+    if not player:CanUseBait(player.equippedBait) then player.equippedBait = "worm" end
+    session:SetConfig({
+        rod = EnhancedRod(), line = LineDef(), hook = HookDef(), float = FloatDef(),
+        bait = Bait(), location = GameData.locationById[locationId],
+        shoal = math.random() < .5 and -.4 or .4,
+        weather = Weather.GetCurrent(locationId), hour = Weather.BeijingHour(),
+    })
+    pointer, screen, rebuild = nil, "fishing", true
+end
+
+local function Cast()
+    if not session:Cast() then return end
+    local cfg = session.config
+    cfg.hour, cfg.weather = Weather.BeijingHour(), Weather.GetCurrent(cfg.location.id)
     for _, ef in ipairs(GameData.eventFish) do
-        if ef.locationId == locationId and hour >= ef.startHour and hour < ef.endHour then
-            eventFish = ef
+        if ef.locationId == cfg.location.id and cfg.hour >= ef.startHour and cfg.hour < ef.endHour then
+            cfg.eventFish = ef
             break
         end
     end
-    showTutorial = not player.seenTutorial
-    if showTutorial then player.seenTutorial = true; SaveNow() end
-    session:SetConfig({
-        rod = EnhancedRod(), line = LineDef(), hook = HookDef(), float = FloatDef(),
-        bait = Bait(), location = location, weather = weather, eventFish = eventFish,
-    })
-    if session:Start() then
-        lastBar, lastStamina, lastTension, lastFishingText = "", "", "", ""
-        bobberPhase = ""
-        screen = "fishing"
-        rebuild = true
-        PlaySfx("sfx_cast", 0.7)
-    end
+    player:ConsumeBait(cfg.bait.id)
+    player.seenTutorial = true
+    SaveNow()
+    PlaySfx("sfx_cast", 0.7)
+    rebuild = true
 end
 
-local function DoHook()
-    if session.phase ~= "biting" then return end
+local function Hook()
     if session:Hook() then
-        lastBar, lastStamina, lastTension = "", "", ""
-        fishAnimated = false
-        screen = "reeling"
-        rebuild = true
+        pointer = nil
         PlaySfx("sfx_reel", 0.7)
+        rebuild = true
     end
 end
 
-local function PlayCatchAnimation()
-    catchAnimating = true
-    local fish = root and root:FindById("fish-sprite")
-    local finish = function()
-        -- 背包提示弹出
-        local bag = root and root:FindById("bag-pop")
-        if bag then
-            bag:Animate({
-                keyframes = {
-                    [0] = { scale = 0.5, opacity = 0 },
-                    [0.4] = { scale = 1.3, opacity = 1 },
-                    [0.7] = { scale = 1.0, opacity = 1 },
-                    [1] = { scale = 1.0, opacity = 1 },
-                },
-                duration = 0.4,
-                onComplete = function()
-                    catchAnimating = false
-                    screen = "result"
-                    rebuild = true
-                end,
-            })
-        else
-            catchAnimating = false
-            screen = "result"
-            rebuild = true
-        end
+local function Down(e, node)
+    if pointer or screen ~= "fishing" or e.isPrimary == false then return end
+    local action = node.props.id == "rod-action"
+    if session.phase == "idle" and action then session:Charge() end
+    if session.phase == "biting" and action then Hook(); return end
+    pointer = { id = e.pointerId, x = e.x, y = e.y, aim = session.aim, rod = session.rodX,
+        node = node }
+    if session.phase == "reeling" then
+        session:Pull(true)
+        PlaySfx("sfx_reel", 0.45)
     end
-    if fish then
-        fish:StopAnimation()
-        fish:Animate({
-            keyframes = {
-                [0] = { translateY = 0, translateX = 0, rotate = 0, scale = 1, opacity = 1 },
-                [0.15] = { translateY = -170, translateX = 40, rotate = -22, scale = 1.15, opacity = 1 },
-                [0.4] = { translateY = -380, translateX = -25, rotate = 18, scale = 0.85, opacity = 1 },
-                [0.65] = { translateY = -60, translateX = 15, rotate = 0, scale = 0.45, opacity = 1 },
-                [1] = { translateY = 820, translateX = 0, rotate = 0, scale = 0.15, opacity = 0 },
-            },
-            duration = 1.3, easing = "easeInOut",
-            onComplete = finish,
-        })
+end
+
+local function Move(e, node)
+    if not pointer or e.pointerId ~= pointer.id or node ~= pointer.node then return end
+    local delta = (e.x - pointer.x) / math.max(100, UI.GetWidth() * 0.35)
+    if session.phase == "reeling" then
+        session:Pull(true, pointer.rod + delta)
+    elseif session.phase == "biting" and pointer.y - e.y >= 30 then
+        Hook()
     else
-        finish()
-    end
-    -- 水花飞溅
-    local splash = root and root:FindById("splash")
-    if splash then
-        splash:SetStyle({ opacity = 1 })
-        local dirs = { { -38, -58 }, { 38, -58 }, { -58, -18 }, { 58, -18 }, { -28, 30 }, { 28, 30 } }
-        for i, dir in ipairs(dirs) do
-            local dot = splash:FindById("splash-dot-" .. i)
-            if dot then
-                dot:Animate({
-                    keyframes = {
-                        [0] = { translateX = 0, translateY = 0, opacity = 1, scale = 1 },
-                        [0.6] = { translateX = dir[1], translateY = dir[2], opacity = 0.9, scale = 1.3 },
-                        [1] = { translateX = dir[1] * 1.3, translateY = dir[2] * 1.3 + 30, opacity = 0, scale = 0.7 },
-                    },
-                    duration = 0.6, easing = "easeOut",
-                })
-            end
-        end
+        session:Aim(pointer.aim - delta)
     end
 end
 
-local function DoReel()
-    if screen ~= "reeling" then return end
-    session:Reel()
-    if session.phase == "result" then
-        if session.result == "caught" then
-            local fish = session.fish
-            if GameData.fishById[fish.id] then player:RecordCaught(fish.id) end
-            if fish.rarity == "legendary" or fish.rarity == "mythic" or fish.rarity == "secret" then
-                player.caughtLegendary = true
-            end
-            player:RecordWeight(fish.id, session.weight)
-            player:RecordMutation(fish.id, session.mutation)
-            player:AddToInventory({
-                fishId = fish.id, name = fish.name, rarity = fish.rarity,
-                weight = session.weight, value = session.caughtValue, mutation = session.mutation,
-            })
-            lastAchievements = player:CheckAchievements()
-            local collectionRewards = player:CheckCollectionRewards()
-            if #collectionRewards > 0 then
-                local total = 0
-                for _, loc in ipairs(collectionRewards) do total = total + loc.completeReward end
-                toast = "图鉴集齐！+" .. total .. " 金币"
-            end
-            Vibrate("medium")
-            PlaySfx("sfx_catch", 0.8)
-            PlaySfx("sfx_splash", 0.7)
-            SaveNow()
-            PlayCatchAnimation()
-        else
-            screen = "result"
-            rebuild = true
-        end
+local function Up(e, node)
+    -- 快速上滑可能只收到起点和终点，抬手也要判定一次手势。
+    if not pointer or pointer.id ~= e.pointerId or node ~= pointer.node then return end
+    Move(e, node)
+    if not pointer then return end
+    pointer = nil
+    if session.phase == "charging" then Cast() else session:Pull(false) end
+end
+
+local function Cancel(e)
+    if e and (not pointer or pointer.id ~= e.pointerId) then return end
+    pointer = nil
+    session:CancelInput()
+end
+
+local function LeaveFishing()
+    Cancel()
+    session:Reset()
+    GoLocations()
+end
+
+local function FinishFishing()
+    pointer = nil
+    screen, rebuild = "result", true
+    lastAchievements = {}
+    if session.result ~= "caught" then return end
+    local fish = session.fish
+    if GameData.fishById[fish.id] then player:RecordCaught(fish.id) end
+    if fish.rarity == "legendary" or fish.rarity == "mythic" or fish.rarity == "secret" then
+        player.caughtLegendary = true
     end
+    player:RecordWeight(fish.id, session.weight)
+    player:RecordMutation(fish.id, session.mutation)
+    player:AddToInventory({
+        fishId = fish.id, name = fish.name, rarity = fish.rarity,
+        weight = session.weight, value = session.caughtValue, mutation = session.mutation,
+    })
+    lastAchievements = player:CheckAchievements()
+    local collectionRewards = player:CheckCollectionRewards()
+    if #collectionRewards > 0 then
+        local total = 0
+        for _, loc in ipairs(collectionRewards) do total = total + loc.completeReward end
+        toast = "图鉴集齐！+" .. total .. " 金币"
+    end
+    Vibrate("medium")
+    PlaySfx("sfx_catch", 0.8)
+    PlaySfx("sfx_splash", 0.7)
+    SaveNow()
 end
 
 local function BuyOrEquipRod(id) player:BuyOrEquipRod(id); lastAchievements = player:CheckAchievements(); SaveNow(); rebuild = true end
@@ -429,7 +387,7 @@ local function Locations()
         local selected = player.selectedLocation == loc.id and unlocked
         local weather = Weather.GetCurrent(loc.id)
         local card = {
-            Row({ Label(loc.name, 15, C.ink, { fontWeight = "bold" }),
+            Row({ Label(loc.name, 15, C.ink, { fontWeight = "bold", whiteSpace = "nowrap" }),
                 selected and Label("当前", 10, C.accent, { whiteSpace = "nowrap" }) or Label(weather.name, 10, C.sub, { whiteSpace = "nowrap" }) }, 8),
             Label(loc.desc, 10.5, C.sub, {}),
         }
@@ -702,94 +660,155 @@ local function Settings()
     } }
 end
 
-local function Fishing()
-    local location = session.config.location or GameData.locationById.lake
-    local weather = session.config.weather or GameData.weathers[1]
-    local children = {}
-    if showTutorial then
-        children[#children + 1] = Label("首次钓鱼：浮标下沉出现「！」时，尽快点下方「收线」。", 10, C.accent, { textAlign = "center" })
+local ivory, gold, navy = {255,250,226,255}, {255,193,87,255}, {9,38,53,232}
+local function Hint()
+    local phase = session.phase
+    if phase == "idle" then return "左右滑动瞄准鱼群  ·  长按下方抛竿", "长按蓄力" end
+    if phase == "charging" then
+        return "松手抛出  ·  预计 " .. math.floor(5 + 25 * session.power + .5) .. " 米",
+            math.floor(session.power * 100) .. "%  松手抛竿"
     end
-    children[#children + 1] = Label("正在抛竿…", 12, C.ink, { id = "fishing-text", textAlign = "center" })
-    children[#children + 1] = UI.Panel { width = "100%", marginTop = 6, children = { Button("收 线", "hook-button", DoHook) } }
-    children[#children + 1] = UI.Panel { width = "100%", children = { Button("返 回", "back-locations", GoLocations, true) } }
-    children[#children + 1] = Label(location.name .. " · " .. weather.name, 10, C.sub, { textAlign = "center" })
-    return UI.Panel { width = "100%", gap = 10, children = children }
+    if phase == "casting" then return "抛竿中", session.distance .. " 米" end
+    if phase == "waiting" then return "浮漂下沉时向上滑动提竿", "等待咬钩" end
+    if phase == "biting" then return "有鱼咬钩！上滑或点按提竿", "立即提竿" end
+    if session.straining then return "拉力过大！松开放线", "松手放线" end
+    if session.tension < .1 then return "线快松了！按住收线", "按住收线" end
+    local diff = session.fishX - session.rodX
+    local dir = math.abs(diff) <= session:TrackingRange() and "已对准" or (diff < 0 and "向左拖" or "向右拖")
+    return dir .. "  ·  按住收线，松开放线", session.holding and "收线中" or "按住收线"
 end
 
-local function RenderBar(bobber, zone, zoneSize, width)
-    width = width or 20
-    local half = zoneSize / 2
-    local cells = {}
-    for i = 0, width - 1 do
-        local p = (i + 0.5) / width
-        if math.abs(p - zone) <= half then cells[i + 1] = "=" else cells[i + 1] = "-" end
-    end
-    local bi = math.floor(bobber * width) + 1
-    if bi < 1 then bi = 1 elseif bi > width then bi = width end
-    cells[bi] = "O"
-    return "[" .. table.concat(cells) .. "]"
+local function Touch(props)
+    props.onPointerDown, props.onPointerMove = Down, Move
+    props.onPointerUp, props.onPointerCancel = Up, Cancel
+    return UI.Panel(props)
 end
 
-local function Reeling()
-    local fish = session.fish
-    local rarity = fish and fish.rarity or "common"
-    local rod = session.config.rod
-    local line = session.config.line
-    local zoneSize = fish and (fish.zoneSize * (1 + (rod and rod.zoneBonus or 0))) or 0.2
-    local tensionMax = ((rod and rod.tensionMax) or 5) + ((line and line.tensionBonus) or 0)
-    return UI.Panel { width = "100%", gap = 10, children = {
-        Label("上钩了！", 12, C.sub, { textAlign = "center", letterSpacing = 2 }),
-        Row({ Label(fish and fish.name or "?", 22, C.ink, { fontWeight = "bold", whiteSpace = "nowrap" }),
-            Label(GameData.rarityLabel[rarity] or "", 11, RARITY_COLOR[rarity] or C.sub, { whiteSpace = "nowrap" }) }, 10,
-            { justifyContent = "center", flexWrap = "wrap" }),
-        Label(RenderBar(session.bobber, session.zone, zoneSize, 20), 16, C.ink,
-            { id = "tension-bar", whiteSpace = "nowrap", textAlign = "center", letterSpacing = 1, marginTop = 6 }),
-        Label("耐力 " .. session.stamina .. " / " .. (fish and fish.stamina or 0), 11, C.sub, { id = "stamina-text", textAlign = "center" }),
-        Label("鱼线 " .. session.tension .. " / " .. tensionMax, 11, C.sub, { id = "tension-text", textAlign = "center" }),
-        Label("鱼标 O 在绿色区域时点击收线，绿区会跳动", 10, C.sub, { textAlign = "center" }),
-        UI.Panel { width = "100%", marginTop = 6, children = { Button("收 线", "reel-button", DoReel) } },
-    } }
+local function Meter(id, title, tint)
+    return Row({
+        Label(title,12,ivory,{width=44}),
+        UI.Panel {height=8,flexGrow=1,backgroundColor={255,255,255,58},borderRadius=4,children={
+            UI.Panel {id=id,height=8,width="0%",backgroundColor=tint,borderRadius=4},
+        }},
+    }, 8, {pointerEvents="none"})
 end
 
-local function Result()
-    local fish = session.fish
-    local caught = session.result == "caught"
-    local title = caught and "捕获成功！" or "鱼线断了"
-    local titleColor = caught and C.green or C.red
-    local inner = { Row({ Label(fish and fish.name or "?", 20, C.ink, { fontWeight = "bold" }),
-        Label(GameData.rarityLabel[fish and fish.rarity or "common"], 11,
-            RARITY_COLOR[fish and fish.rarity or "common"]) }, 10, { justifyContent = "center" }) }
-    if caught then
-        if session.mutation ~= "normal" then
-            local mutation = GameData.mutationById[session.mutation]
-            if mutation then
-                inner[#inner + 1] = Label("变异 · " .. mutation.name, 12, MUTATION_COLOR[session.mutation] or C.accent,
-                    { textAlign = "center", fontWeight = "bold" })
-            end
-        end
-        inner[#inner + 1] = Label(session.weight .. " 斤 · 价值 " .. session.caughtValue .. " 金币", 13, C.accent, { textAlign = "center" })
-        inner[#inner + 1] = Label("已放进背包（" .. player:InventoryCount() .. "/" .. INVENTORY_CAPACITY .. "）", 10.5, C.sub, { textAlign = "center" })
-    else
-        inner[#inner + 1] = Label("换鱼饵或升级装备再试", 11, C.sub, { textAlign = "center" })
+local function FishingOverlay()
+    local cfg = session.config
+    local idle = session.phase == "idle" or session.phase == "charging"
+    local hint, action = Hint()
+    local bottom = {}
+    if session.phase == "reeling" then
+        bottom[#bottom+1] = Meter("fish-energy","体力",{103,229,187,255})
+        bottom[#bottom+1] = Meter("tension-bar","拉力",gold)
+    elseif idle then
+        bottom[#bottom+1] = Meter("power-bar","蓄力",gold)
     end
-    local children = {
-        Label(title, 20, titleColor, { textAlign = "center", fontWeight = "bold" }),
-        UI.Panel { width = "100%", padding = 18, gap = 6, backgroundColor = C.paper2,
-            borderWidth = 1, borderColor = C.line, borderRadius = 3, children = inner },
+    bottom[#bottom+1] = Label(hint,14,ivory,{id="fishing-text",textAlign="center",pointerEvents="none"})
+    bottom[#bottom+1] = Touch {
+        id="rod-action", width="100%",height=58,alignItems="center",justifyContent="center",
+        backgroundColor=gold,borderRadius=18,children={
+            Label(action,19,navy,{id="action-text",width="100%",textAlign="center",fontWeight="bold",pointerEvents="none"}),
+        },
     }
-    if #lastAchievements > 0 then
-        local achNames = {}
-        for _, ach in ipairs(lastAchievements) do achNames[#achNames + 1] = ach.name end
-        children[#children + 1] = Label("成就达成：" .. table.concat(achNames, "、"), 11, C.accent, { textAlign = "center" })
+    local top = {
+        UI.Panel {width=78,children={Button("返回","back-locations",LeaveFishing,true)}},
+        Label(cfg.location.name .. "  ·  " .. cfg.weather.name,14,ivory,{flexGrow=1,flexBasis=0,textAlign="center",whiteSpace="nowrap",pointerEvents="none"}),
+    }
+    if idle then
+        top[#top+1] = UI.Panel {width=120,children={
+            Button("换饵 · " .. cfg.bait.name, "change-bait", function()
+                if pointer then return end
+                screen, rebuild = "bait", true
+            end, true),
+        }}
+    else
+        top[#top+1] = Label(cfg.bait.name .. "  " .. session.distance .. " 米",12,gold,{width=120,textAlign="center",pointerEvents="none"})
     end
-    children[#children + 1] = UI.Panel { width = "100%", marginTop = 4,
-        children = { Button("再 钓 一 竿", "again-button", function() BeginFishing(session.config.location.id) end) } }
-    children[#children + 1] = UI.Panel { width = "100%",
-        children = { Button("去 卖 鱼", "inventory-button", GoInventory, true) } }
-    return UI.Panel { width = "100%", gap = 12, children = children }
+    return UI.SafeAreaView {
+        width="100%",height="100%",nativeMenuInset=true,padding=14,justifyContent="space-between",
+        alignItems="center",pointerEvents="box-none",children={
+            Row(top,6,{width="100%",maxWidth=500,padding=7,justifyContent="space-between",
+                backgroundColor=navy,borderRadius=15,pointerEvents="box-none"}),
+            UI.Panel {width="100%",maxWidth=460,padding=14,gap=8,backgroundColor=navy,
+                borderRadius=22,children=bottom,pointerEvents="box-none"},
+        },
+    }
+end
+
+local function BaitPicker()
+    local children = { Label("选择鱼饵",20,C.ink,{textAlign="center"}),
+        Label("抛出后消耗 1 份，缺少的鱼饵可以在商店补充。",12,C.sub) }
+    for _, bait in ipairs(GameData.baits) do
+        local available = player:CanUseBait(bait.id)
+        local amount = bait.id == "worm" and "不限量" or "剩余 " .. player:BaitAmount(bait.id)
+        children[#children+1] = Button(bait.name .. " · " .. amount,"bait-" .. bait.id,function()
+            if not available then return end
+            SelectBait(bait.id)
+            session.config.bait = Bait()
+            screen = "fishing"
+        end,not available)
+        children[#children+1] = Label(bait.desc,11,C.sub)
+    end
+    children[#children+1] = Button("返回钓点","cancel-bait",function() screen,rebuild="fishing",true end,true)
+    return UI.Panel {width="100%",minHeight=554,flexShrink=0,gap=8,children=children}
+end
+
+local function FishingRoot()
+    local children = { AnglerView(session) }
+    if screen == "fishing" then
+        children[2] = Touch {id="water-touch",position="absolute",left=0,right=0,top=0,bottom=0}
+        children[3] = FishingOverlay()
+    else
+        local fish = session.fish
+        local caught = session.result == "caught"
+        local title = session.result == "escaped" and "鱼脱钩了" or "鱼线断了"
+        local detail = session.result == "escaped" and "别放松太久，及时按住收线" or "拉力变红时松一松，再继续收线"
+        if caught then
+            title = fish.name .. "  ·  " .. GameData.rarityLabel[fish.rarity]
+            if session.mutation ~= "normal" then title = GameData.mutationById[session.mutation].name .. " " .. title end
+            detail = session.weight .. " 斤  ·  " .. session.caughtValue .. " 金币  ·  已收入背包"
+            children[#children+1] = UI.Panel { id="fish-sprite",position="absolute",left="8%",width="84%",
+                top="23%",height="33%",backgroundImage="image/"..FishImage(fish),backgroundFit="contain",
+                pointerEvents="none" }
+        end
+        local info = { Label(title,20,gold,{textAlign="center",fontWeight="bold"}),
+            Label(detail,13,ivory,{textAlign="center"}) }
+        if #lastAchievements>0 then
+            local names = {}
+            for _,ach in ipairs(lastAchievements) do names[#names+1]=ach.name end
+            info[#info+1] = Label("成就 · " .. table.concat(names,"、"),12,gold,{textAlign="center"})
+        end
+        info[#info+1] = Row({
+            UI.Panel {flexGrow=1,flexBasis=0,children={Button("去卖鱼","inventory-button",GoInventory,true)}},
+            UI.Panel {flexGrow=1,flexBasis=0,children={Button("再钓一竿","again-button",function()
+                BeginFishing(session.config.location.id)
+            end,true)}},
+        })
+        children[#children+1] = UI.SafeAreaView {width="100%",height="100%",padding=16,
+            justifyContent="space-between",alignItems="center",children={
+                UI.Panel {width=94,alignSelf="flex-start",children={Button("返回","back-locations",LeaveFishing,true)}},
+                UI.Panel {width="100%",maxWidth=460,padding=16,gap=9,backgroundColor=navy,borderRadius=20,children=info},
+            }}
+    end
+    return UI.Panel {id="fish-root",width="100%",height="100%",backgroundColor=C.bg,children=children}
 end
 
 local function CreateUI()
+    if screen == "fishing" or screen == "result" then
+        root = FishingRoot()
+        UI.SetRoot(root,true)
+        local sprite = root:FindById("fish-sprite")
+        if sprite then
+            sprite:Animate({keyframes={
+                [0]={translateY=UI.GetHeight()*.37,scale=.38,opacity=0},
+                [.75]={translateY=-9,scale=1.05,opacity=1},
+                [1]={translateY=0,scale=1,opacity=1},
+            },duration=.6,easing="easeOut"})
+        end
+        lastHint,lastAction,rebuild = nil,nil,false
+        return
+    end
     local content
     if screen == "home" then content = Home()
     elseif screen == "locations" then content = Locations()
@@ -800,72 +819,7 @@ local function CreateUI()
     elseif screen == "achievements" then content = Achievements()
     elseif screen == "records" then content = RecordsScreen()
     elseif screen == "settings" then content = Settings()
-    elseif screen == "fishing" then content = Fishing()
-    elseif screen == "reeling" then content = Reeling()
-    else content = Result() end
-
-    -- 钓鱼/拉扯场景用完整背景 + 波光层（lighter 混合叠加在水面）
-    if screen == "fishing" or screen == "reeling" then
-        local locId = session.config.location and session.config.location.id or "lake"
-        local locBg = LOCATION_BG[locId] or LOCATION_BG.lake
-        local bgChildren = {
-            UI.Panel { position = "absolute", top = 0, left = 0, right = 0, bottom = 0,
-                backgroundImage = "image/" .. locBg.bg .. ".jpg", backgroundFit = "cover" },
-            UI.Panel { id = "glint-layer", position = "absolute", left = 0, right = 0, top = "40%", height = "45%",
-                backgroundImage = "image/" .. locBg.glint .. ".jpg", backgroundFit = "cover", blendMode = "lighter", backgroundImageOpacity = 0.7 },
-            UI.Panel { id = "bobber", position = "absolute", left = "50%", top = "44%", width = 30, height = 46,
-                marginLeft = -15, opacity = 0,
-                children = {
-                    UI.Panel { position = "absolute", left = "50%", top = 0, width = 3, height = 20, marginLeft = -1.5, backgroundColor = {255, 255, 255, 255} },
-                    UI.Panel { position = "absolute", left = 0, top = 16, width = 30, height = 30, borderRadius = 15,
-                        backgroundColor = {220, 60, 50, 255}, borderWidth = 2, borderColor = {255, 255, 255, 255},
-                        boxShadow = { x = 0, y = 2, blur = 8, color = {0, 0, 0, 90} } },
-                } },
-        }
-        -- 拉扯场景显示鱼图（按稀有度选择代表图）
-        if screen == "reeling" and session.fish then
-            local fishImage = FishImage(session.fish)
-            bgChildren[#bgChildren + 1] = UI.Panel {
-                id = "fish-sprite", position = "absolute", left = "50%", top = "36%", width = 200, height = 130,
-                marginLeft = -100, backgroundImage = "image/" .. fishImage, backgroundFit = "contain",
-                opacity = 0, borderRadius = 12, backgroundColor = {255, 255, 255, 70 },
-            }
-            -- 水花（捕获时飞溅）
-            bgChildren[#bgChildren + 1] = UI.Panel {
-                id = "splash", position = "absolute", left = "50%", top = "42%", width = 0, height = 0,
-                opacity = 0, pointerEvents = "none",
-                children = {
-                    UI.Panel { id = "splash-dot-1", position = "absolute", left = -4, top = -4, width = 9, height = 9, borderRadius = 4.5, backgroundColor = {255, 255, 255, 255} },
-                    UI.Panel { id = "splash-dot-2", position = "absolute", left = -4, top = -4, width = 9, height = 9, borderRadius = 4.5, backgroundColor = {255, 255, 255, 255} },
-                    UI.Panel { id = "splash-dot-3", position = "absolute", left = -4, top = -4, width = 9, height = 9, borderRadius = 4.5, backgroundColor = {255, 255, 255, 255} },
-                    UI.Panel { id = "splash-dot-4", position = "absolute", left = -4, top = -4, width = 9, height = 9, borderRadius = 4.5, backgroundColor = {255, 255, 255, 255} },
-                    UI.Panel { id = "splash-dot-5", position = "absolute", left = -4, top = -4, width = 9, height = 9, borderRadius = 4.5, backgroundColor = {255, 255, 255, 255} },
-                    UI.Panel { id = "splash-dot-6", position = "absolute", left = -4, top = -4, width = 9, height = 9, borderRadius = 4.5, backgroundColor = {255, 255, 255, 255} },
-                },
-            }
-            -- 背包提示（鱼落入时弹出）
-            bgChildren[#bgChildren + 1] = UI.Panel {
-                id = "bag-pop", position = "absolute", left = "50%", top = "78%", width = 220, height = 60,
-                marginLeft = -110, opacity = 0, pointerEvents = "none",
-                justifyContent = "center", alignItems = "center",
-                children = { Label("收入背包！", 16, {255, 255, 255, 255}, { fontWeight = "bold", textShadow = { offsetX = 1, offsetY = 1, blur = 3, color = "#000000" } }) },
-            }
-        end
-        bgChildren[#bgChildren + 1] = UI.SafeAreaView {
-            width = "100%", height = "100%", nativeMenuInset = true, paddingHorizontal = 12, paddingVertical = 12,
-            children = { UI.Panel {
-                width = "100%", flexGrow = 1, justifyContent = "flex-end",
-                children = { UI.Panel {
-                    width = "100%", padding = 14, backgroundColor = {255, 255, 255, 215}, borderRadius = 8, borderWidth = 1, borderColor = C.line,
-                    children = { content },
-                } },
-            } },
-        }
-        root = UI.Panel { id = "fish-root", width = "100%", height = "100%", backgroundColor = C.bg, children = bgChildren }
-        UI.SetRoot(root, true)
-        rebuild = false
-        return
-    end
+    elseif screen == "bait" then content = BaitPicker() end
 
     local narrow = UI.GetWidth() < 550
     local insets = UI.GetSafeAreaInsets()
@@ -896,15 +850,15 @@ local function CreateUI()
 end
 
 function Start()
-    graphics.windowTitle = "钓鱼大师"
+    graphics.windowTitle = "钓鱼大师 · 第一人称"
     input.mouseMode = MM_ABSOLUTE
     input.mouseVisible = true
     math.randomseed(os.time())
     UI.Init({
         theme = "default-taptap", scale = UI.Scale.DEFAULT,
-        fonts = {{ family = "sans", weights = { normal = "Fonts/MiSans-Regular.ttf", bold = "Fonts/MiSans-Bold.ttf" } }},
+        fonts = {{ family = "sans", weights = { normal = "Fonts/MiSans-Regular.ttf", bold = cache:Exists("Fonts/MiSans-Bold.ttf") and "Fonts/MiSans-Bold.ttf" or "Fonts/MiSans-Regular.ttf" } }},
     })
-    local audioScene = Scene()
+    audioScene = Scene()
     sfxNode = audioScene:CreateChild("SFX")
     SaveLoad.Load(player)
     lastWidth, lastHeight = UI.GetWidth(), UI.GetHeight()
@@ -914,109 +868,58 @@ function Start()
         .. "，装备/饵/成就/排行榜/存档已接入")
 end
 
-local function FishingText()
-    if session.phase == "casting" then return "正在抛竿…" end
-    if session.phase == "waiting" then return "浮标漂浮，等待鱼儿上钩…" end
-    if session.phase == "biting" then return "！！！有鱼咬钩，快收线！" end
-    return ""
+local function UpdateMeter(id, value, tint)
+    local node = root:FindById(id)
+    if node then
+        local pct = math.floor(math.min(1,value)*100)
+        if node.lastPct == pct and node.lastTint == tint then return end
+        node.lastPct, node.lastTint = pct, tint
+        node:SetStyle({ width=pct.."%", backgroundColor=tint })
+    end
 end
 
+local danger = {255,99,73,255}
+local safe = {103,229,187,255}
+
 function HandleUpdate(eventType, eventData)
-    local dt = math.max(0, eventData:GetFloat("TimeStep"))
-    session:Tick(dt)
-
-    -- 波光层动画（水平漂移 + 轻微起伏，模拟水面波光）
-    waterTime = waterTime + dt
-    if (screen == "fishing" or screen == "reeling") and root then
-        local glint = root:FindById("glint-layer")
-        if glint then
-            glint:SetStyle({ translateX = math.sin(waterTime * 0.8) * 20, translateY = math.sin(waterTime * 2.5) * 4 })
+    local dt = math.min(.1, math.max(0,eventData:GetFloat("TimeStep")))
+    if screen == "fishing" then
+        local phase = session.phase
+        session:Tick(dt)
+        if phase == "casting" and session.phase == "waiting" then PlaySfx("sfx_splash",.48) end
+        if phase == "waiting" and session.phase == "biting" then
+            Vibrate("light")
+            PlaySfx("sfx_bite",.8)
         end
+        if session.phase == "result" then FinishFishing() end
     end
-
-    -- 咬钩瞬间震动 + 音效
-    if lastPhase == "waiting" and session.phase == "biting" then
-        Vibrate("light")
-        PlaySfx("sfx_bite", 0.8)
-    end
-    lastPhase = session.phase
-
-    if screen == "fishing" and root then
-        local text = FishingText()
-        if text ~= lastFishingText then
-            lastFishingText = text
-            local label = root:FindById("fishing-text")
-            if label then label:SetText(text) end
-        end
-        -- 浮标动作动画：按阶段切换 抛竿飞入 / 等待漂浮 / 咬钩下沉
-        local bobber = root:FindById("bobber")
-        if bobber and session.phase ~= bobberPhase then
-            bobberPhase = session.phase
-            bobber:StopAnimation()
-            if session.phase == "casting" then
-                bobber:Animate({
-                    keyframes = { [0] = { translateY = -520, opacity = 0 }, [0.7] = { translateY = 0, opacity = 1 }, [1] = { translateY = 6, opacity = 1 } },
-                    duration = 1.0, easing = "easeIn", fillMode = "forwards",
-                })
-            elseif session.phase == "waiting" then
-                bobber:Animate({
-                    keyframes = { [0] = { translateY = 0 }, [0.5] = { translateY = -6 }, [1] = { translateY = 0 } },
-                    duration = 2.2, easing = "easeInOut", loop = true,
-                })
-            elseif session.phase == "biting" then
-                bobber:Animate({
-                    keyframes = { [0] = { translateY = 0 }, [0.2] = { translateY = 24 }, [0.4] = { translateY = -6 }, [0.6] = { translateY = 16 }, [1] = { translateY = 0 } },
-                    duration = 0.5, loop = true,
-                })
+    if not rebuild and (screen == "fishing" or screen == "result") then
+        local view = root:FindById("angler-view")
+        view.clock = (view.clock + dt) % 3600
+        view.lift = view.lift + dt
+        if screen == "fishing" then
+            local hint,action = Hint()
+            if hint ~= lastHint then
+                root:FindById("fishing-text"):SetText(hint)
+                root:FindById("rod-action"):SetStyle({backgroundColor=session.straining and danger or gold})
+                lastHint = hint
+            end
+            if action ~= lastAction then
+                root:FindById("action-text"):SetText(action)
+                lastAction = action
+            end
+            if session.phase == "reeling" then
+                UpdateMeter("fish-energy",session.stamina/session.fish.stamina,safe)
+                UpdateMeter("tension-bar",session.tension,session.straining and danger or gold)
+            else
+                UpdateMeter("power-bar",session.power,gold)
             end
         end
     end
-
-    if screen == "reeling" and root then
-        -- 鱼挣扎摆动动画（进入拉扯后触发一次）
-        local fishSprite = root:FindById("fish-sprite")
-        if fishSprite and not fishAnimated then
-            fishAnimated = true
-            fishSprite:SetStyle({ opacity = 1 })
-            fishSprite:Animate({
-                keyframes = {
-                    [0] = { translateX = -18, rotate = -7, translateY = 0 },
-                    [0.25] = { translateX = 18, rotate = 7, translateY = -9 },
-                    [0.5] = { translateX = -18, rotate = -7, translateY = 0 },
-                    [0.75] = { translateX = 18, rotate = 7, translateY = -9 },
-                    [1] = { translateX = -18, rotate = -7, translateY = 0 },
-                },
-                duration = 1.2, loop = true, easing = "easeInOut",
-            })
-        end
-        local fish = session.fish
-        local rod = session.config.rod
-        local zoneSize = fish and (fish.zoneSize * (1 + (rod and rod.zoneBonus or 0))) or 0.2
-        local bar = RenderBar(session.bobber, session.zone, zoneSize, 20)
-        if bar ~= lastBar then
-            lastBar = bar
-            local node = root:FindById("tension-bar")
-            if node then node:SetText(bar) end
-        end
-        local staminaText = "耐力 " .. session.stamina .. " / " .. (fish and fish.stamina or 0)
-        if staminaText ~= lastStamina then
-            lastStamina = staminaText
-            local node = root:FindById("stamina-text")
-            if node then node:SetText(staminaText) end
-        end
-        local line = session.config.line
-        local tensionMax = ((rod and rod.tensionMax) or 5) + ((line and line.tensionBonus) or 0)
-        local tensionText = "鱼线 " .. session.tension .. " / " .. tensionMax
-        if tensionText ~= lastTension then
-            lastTension = tensionText
-            local node = root:FindById("tension-text")
-            if node then node:SetText(tensionText) end
-        end
-    end
-
     local width, height = UI.GetWidth(), UI.GetHeight()
     if math.abs(width - lastWidth) > 1 or math.abs(height - lastHeight) > 1 then
         lastWidth, lastHeight = width, height
+        Cancel()
         rebuild = true
     end
     if rebuild then CreateUI() end
