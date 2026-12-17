@@ -1147,6 +1147,8 @@ function Start()
     fishingAudio:SetVolume(player.volume, player.muted)
     lastWidth, lastHeight = UI.GetWidth(), UI.GetHeight()
     CreateUI()
+    -- 启动震动自检：进游戏震一下，方便确认震动是否生效
+    Vibrate("light")
     SubscribeToEvent("Update", "HandleUpdate")
     print("[Fishing] 钓鱼大师已就绪：场地 " .. #GameData.locations .. "，鱼种 " .. #GameData.fish
         .. "，装备/饵/成就/排行榜/存档已接入")
@@ -1172,7 +1174,7 @@ function HandleUpdate(eventType, eventData)
         session:Tick(dt)
         if showingLift and g.age >= g.liftDuration then rebuild = true end
         if phase == "waiting" and session.phase == "biting" then
-            if FishTier(session.fish) >= 3 then VibrateBig() else Vibrate("light") end
+            if FishTier(session.fish) >= 3 then VibrateBig() else Vibrate("medium") end
         end
         if phase == "reeling" and session.phase == "grip" then
             pointer, screen, rebuild = nil, "grip", true
@@ -1229,16 +1231,16 @@ function HandleUpdate(eventType, eventData)
                 lastAction = action
             end
             if session.phase == "reeling" then
-                if session.warning > 0 and not lastWarning then Vibrate("light") end
+                if session.warning > 0 and not lastWarning then Vibrate("medium") end
                 lastWarning = session.warning > 0
                 -- 冲刺瞬间冲击震
                 local surging = session.surge > 0
                 if surging and not lastSurge then Vibrate("medium") end
                 lastSurge = surging
-                -- 红区持续拉力震动（周期性轻震模拟）
+                -- 红区持续拉力震动（周期性中震模拟）
                 if session.straining then
                     lastStrainVibe = lastStrainVibe - dt
-                    if lastStrainVibe <= 0 then Vibrate("light"); lastStrainVibe = 0.25 end
+                    if lastStrainVibe <= 0 then Vibrate("medium"); lastStrainVibe = 0.25 end
                 else
                     lastStrainVibe = 0
                 end
