@@ -202,13 +202,13 @@ GameData.floats = {
     { id = "crystal_float",   name = "水晶浮标", cost = 2000, biteBonus = 1.2, desc = "几乎不会错过咬钩。" },
 }
 
--- 鱼饵
+-- 鱼饵（adReward 为看一次广告获得的个数，0=不看广告；adDailyLimit 为每日看广告次数上限，0=不限）
 GameData.baits = {
-    { id = "worm",    name = "蚯蚓",     cost = 0,    luck = 0,  waitReduce = 0.00, desc = "万能的基础饵，不限量。" },
-    { id = "bread",   name = "面包",     cost = 40,   luck = 2,  waitReduce = 0.05, desc = "松软香甜，鱼咬钩更快。" },
-    { id = "minnow",  name = "小鱼",     cost = 120,  luck = 6,  waitReduce = 0.10, desc = "掠食鱼的最爱。" },
-    { id = "shrimp",  name = "鲜虾",     cost = 350,  luck = 12, waitReduce = 0.15, desc = "海鱼难以抗拒。" },
-    { id = "special", name = "特制饵",   cost = 1200, luck = 28, waitReduce = 0.30, desc = "秘制配方，稀有鱼上钩率大增。" },
+    { id = "worm",    name = "蚯蚓",     cost = 0,    luck = 0,  waitReduce = 0.00, adReward = 0, adDailyLimit = 0, desc = "万能的基础饵，不限量。" },
+    { id = "bread",   name = "面包",     cost = 40,   luck = 2,  waitReduce = 0.05, adReward = 3, adDailyLimit = 0, desc = "松软香甜，鱼咬钩更快。" },
+    { id = "minnow",  name = "小鱼",     cost = 120,  luck = 6,  waitReduce = 0.10, adReward = 2, adDailyLimit = 0, desc = "掠食鱼的最爱。" },
+    { id = "shrimp",  name = "鲜虾",     cost = 350,  luck = 12, waitReduce = 0.15, adReward = 2, adDailyLimit = 0, desc = "海鱼难以抗拒。" },
+    { id = "special", name = "特制饵",   cost = 1200, luck = 28, waitReduce = 0.30, adReward = 1, adDailyLimit = 3, desc = "秘制配方，稀有鱼上钩率大增。" },
 }
 
 -- 天气
