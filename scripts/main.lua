@@ -51,6 +51,8 @@ local lastStrainVibe = 0
 local lastSurge = false
 local lastEvolved = false
 local showRank = false
+local netResult = nil
+local adWatching = false
 local lastGoals, firstReward = {}, 0
 local function NewAngler() return player:CaughtCount()==0 and not player:HasAchievement("first_catch") end
 
@@ -128,6 +130,129 @@ local function ScreenHeader(title)
         Label(title, 18, C.ink, { fontWeight = "bold", textAlign = "center", flexGrow = 1, flexBasis = 0 }),
         UI.Panel { width = 44, flexShrink = 0 },
     }, 8, { width = "100%" })
+end
+
+-- 看激励视频广告获得渔网
+local function WatchAdForNet()
+    if adWatching then return end
+    if not sdk or not sdk.ShowRewardVideoAd then
+        toast = "当前环境不支持广告"
+        rebuild = true
+        return
+    end
+    adWatching = true
+    local completed = false
+    local function finish(result)
+        if completed then return end
+        completed = true
+        adWatching = false
+        if result and result.success then
+            player:AddNet(1)
+            toast = "获得 1 张渔网！"
+            SaveNow()
+        else
+            toast = "需完整观看广告才能获得渔网"
+        end
+        rebuild = true
+    end
+    local callbackFired = false
+    local accepted = sdk:ShowRewardVideoAd(function(result)
+        callbackFired = true
+        finish(result)
+    end)
+    if accepted == false and not callbackFired then
+        finish({ success = false, msg = "广告暂不可用" })
+    end
+end
+
+-- 渔网捕捞：一次捕捞多条鱼（按钓点权重 + 装备运气）
+local function UseNetAt(locationId)
+    local loc = GameData.locationById[locationId]
+    if not loc then return end
+    if not player:UseNet() then
+        toast = "没有渔网了，看广告可以获得"
+        rebuild = true
+        return
+    end
+    local luck = EnhancedRod().luck + HookDef().luck + Bait().luck
+    local N = 5
+    local results = {}
+    player:EnsureDaily()
+    for _ = 1, N do
+        -- 按钓点权重选鱼
+        local entries, total = {}, 0
+        for _, entry in ipairs(loc.fish) do
+            local fish = GameData.fishById[entry.id]
+            local factor = GameData.rarityLuckFactor[fish.rarity] or 0
+            local w = entry.weight * (1 + luck * factor)
+            total = total + w
+            entries[#entries + 1] = { fish = fish, w = w }
+        end
+        local fish = entries[#entries].fish
+        local roll = math.random() * total
+        local acc = 0
+        for _, e in ipairs(entries) do
+            acc = acc + e.w
+            if roll <= acc then fish = e.fish break end
+        end
+        -- 变异
+        local mutation = "normal"
+        for m = #GameData.mutations, 1, -1 do
+            local mut = GameData.mutations[m]
+            if math.random() < mut.base * (1 + luck * 0.02) then
+                mutation = mut.id
+                break
+            end
+        end
+        local mut = GameData.mutationById[mutation]
+        -- 重量与价值
+        local weight = fish.weightMin + math.random() * (fish.weightMax - fish.weightMin)
+        if mut then weight = weight * mut.weightMult end
+        weight = math.floor(weight * 100 + 0.5) / 100
+        local weightBase = (fish.weightMin + fish.weightMax) / 2
+        local value = fish.value * weight / weightBase
+        if mut then value = value * mut.valueMult end
+        value = math.max(1, math.floor(value + 0.5))
+        -- 记录图鉴/背包/成就/每日目标
+        player:RecordCaught(fish.id)
+        player:RecordWeight(fish.id, weight)
+        player:RecordMutation(fish.id, mutation)
+        local entry = { fishId = fish.id, name = fish.name, rarity = fish.rarity, weight = weight, value = value, mutation = mutation }
+        player:AddToInventory(entry)
+        player:RecordCatchValue(entry)
+        if fish.rarity == "legendary" or fish.rarity == "mythic" or fish.rarity == "secret" then
+            player.caughtLegendary = true
+        end
+        player.dailyCatch = player.dailyCatch + 1
+        if fish.rarity ~= "common" and fish.rarity ~= "uncommon" then
+            player.dailyRare = player.dailyRare + 1
+        end
+        player.caughtRarity[fish.rarity] = true
+        results[#results + 1] = { name = fish.name, rarity = fish.rarity, weight = weight, value = value }
+    end
+    player:CheckMainQuest()
+    player:UpdateDaily()
+    lastAchievements = player:CheckAchievements()
+    SaveNow()
+    netResult = results
+    screen, rebuild = "net-result", true
+end
+
+-- 撒网收获界面
+local function NetResult()
+    local children = { ScreenHeader("撒网收获") }
+    local totalValue = 0
+    for _, r in ipairs(netResult or {}) do
+        totalValue = totalValue + r.value
+        children[#children + 1] = Row({
+            Label(r.name, 13, C.ink, { fontWeight = "bold", whiteSpace = "nowrap" }),
+            Label(GameData.rarityLabel[r.rarity] or "", 10, RARITY_COLOR[r.rarity] or C.sub, { whiteSpace = "nowrap" }),
+            Label(r.weight .. " 斤", 11, C.sub, { whiteSpace = "nowrap" }),
+            Label(r.value .. " 金币", 11, C.accent, { whiteSpace = "nowrap" }),
+        }, 8, { justifyContent = "space-between" })
+    end
+    children[#children + 1] = Label("共捕获 " .. #(netResult or {}) .. " 条 · 总价值 " .. totalValue .. " 金币", 13, C.accent, { textAlign = "center", fontWeight = "bold", marginTop = 6 })
+    return UI.Panel { width = "100%", gap = 8, children = children }
 end
 
 -- 浮在当前页面上，滚动到任一钓点也能看见。连续点击只保留最新一条。
@@ -424,6 +549,23 @@ end
 
 local function Locations()
     local children = { ScreenHeader("选择钓点") }
+    -- 渔网道具：看广告获得，撒网一次捕捞多条鱼
+    do
+        local netLoc = GameData.locationById[player.selectedLocation]
+        children[#children+1] = UI.Panel { width = "100%", padding = 12, gap = 6,
+            backgroundColor = C.paper2, borderWidth = 1, borderColor = C.line, borderRadius = 3,
+            children = {
+                Row({
+                    Label("渔网", 14, C.ink, { fontWeight = "bold" }),
+                    Label("持有 " .. player.nets .. " 张", 12, C.accent, { whiteSpace = "nowrap" }),
+                }, 8, { justifyContent = "space-between" }),
+                Label("看广告获得 · 撒网一次捕捞 5 条鱼", 10.5, C.sub, {}),
+                Row({
+                    Slot(Button("看广告得渔网", "watch-ad-net", WatchAdForNet, true)),
+                    Slot(Button("撒网 · " .. (netLoc and netLoc.name or ""), "use-net", function() UseNetAt(player.selectedLocation) end, player.nets > 0)),
+                }, 8),
+            } }
+    end
     if not NewAngler() and not player.koiWon then
         children[#children+1] = Button("晨曦湖 · 追踪金影","track-koi",function() BeginFishing("lake") end)
     end
@@ -1259,6 +1401,7 @@ local function CreateUI()
     elseif screen == "records" then content = RecordsScreen()
     elseif screen == "settings" then content = Settings()
     elseif screen == "goals" then content = Goals()
+    elseif screen == "net-result" then content = NetResult()
     elseif screen == "bait" then content = BaitPicker() end
 
     local narrow = UI.GetWidth() < 550
