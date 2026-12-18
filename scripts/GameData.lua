@@ -239,6 +239,7 @@ GameData.mainQuests = {
     { id = "catch_10", name = "渐入佳境", desc = "钓到 10 种鱼", target = "caught", value = 10, reward = 300 },
     { id = "first_rare", name = "初见稀有", desc = "钓到一条稀有及以上的鱼", target = "rarity", value = "rare", reward = 200 },
     { id = "unlock_coast", name = "远航海岸", desc = "解锁海岸钓点", target = "unlock", value = "coast", reward = 500 },
+    { id = "unlock_swamp", name = "沼泽探秘", desc = "解锁沼泽钓点", target = "unlock", value = "swamp", reward = 600 },
     { id = "catch_25", name = "百鱼斩", desc = "钓到 25 种鱼", target = "caught", value = 25, reward = 800 },
     { id = "unlock_deep", name = "深渊探索", desc = "解锁深海钓点", target = "unlock", value = "deep_sea", reward = 800 },
     { id = "first_legendary", name = "传说入手", desc = "钓到一条传说及以上的鱼", target = "rarity", value = "legendary", reward = 500 },

@@ -986,7 +986,11 @@ local function Goals()
         elseif g.done then
             rowChildren[1] = Label(g.name .. "  ✓可领取 +" .. g.reward, 11, C.green, { whiteSpace = "nowrap" })
             rowChildren[#rowChildren + 1] = UI.Panel { width = 80, flexShrink = 0, children = {
-                Button("领取", "claim-daily-" .. i, function() player:ClaimDailyGoal(i) SaveNow(); rebuild = true end, true) } }
+                Button("领取", "claim-daily-" .. i, function()
+                    local reward = player:ClaimDailyGoal(i)
+                    if reward then toast = "领取成功 +" .. reward .. " 金币" end
+                    SaveNow(); rebuild = true
+                end, true) } }
         end
         children[#children + 1] = Row(rowChildren, 8, { justifyContent = "space-between" })
     end

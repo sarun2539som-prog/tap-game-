@@ -278,22 +278,34 @@ function PlayerState:CurrentMainQuest()
     return GameData.mainQuests[self.mainQuestIndex + 1] or nil
 end
 function PlayerState:CheckMainQuest()
-    local quest = self:CurrentMainQuest()
-    if not quest then return nil end
-    local done = false
-    if quest.target == "caught" then
-        done = self:CaughtCount() >= quest.value
-    elseif quest.target == "unlock" then
-        done = self:IsLocationUnlocked(quest.value)
-    elseif quest.target == "rarity" then
-        done = self.caughtRarity[quest.value] == true
-    end
-    if done then
+    local firstCompleted = nil
+    while true do
+        local quest = self:CurrentMainQuest()
+        if not quest then break end
+        local done = false
+        if quest.target == "caught" then
+            done = self:CaughtCount() >= quest.value
+        elseif quest.target == "unlock" then
+            done = self:IsLocationUnlocked(quest.value)
+        elseif quest.target == "rarity" then
+            -- 钓到目标稀有度及以上的鱼都算完成
+            local targetRank = 0
+            for i, r in ipairs(GameData.rarityOrder) do
+                if r == quest.value then targetRank = i break end
+            end
+            for i = targetRank, #GameData.rarityOrder do
+                if self.caughtRarity[GameData.rarityOrder[i]] then
+                    done = true
+                    break
+                end
+            end
+        end
+        if not done then break end
         self.mainQuestIndex = self.mainQuestIndex + 1
         self:Earn(quest.reward)
-        return quest
+        if not firstCompleted then firstCompleted = quest end
     end
-    return nil
+    return firstCompleted
 end
 
 -- 每日目标：每天刷新 3 个小任务
