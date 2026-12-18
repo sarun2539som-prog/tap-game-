@@ -1,5 +1,14 @@
 -- 玩家动态状态：金币、装备、图鉴、变异记录、钓竿强化、成就、背包、设置。纯逻辑。
 local GameData = require("GameData")
+local Weather = require("Weather")
+local CatchHighlight = require("CatchHighlight")
+
+-- 北京时间日期（服务器时间优先，防改系统时间刷奖励）
+local function BeijingDate()
+    local t = Weather.ServerTime()
+    if t <= 0 then t = os.time() end
+    return os.date("%Y-%m-%d", t + 8 * 3600)
+end
 
 -- 每日目标模板：每天刷新 3 个小任务
 local DAILY_TEMPLATES = {
@@ -289,7 +298,7 @@ end
 
 -- 每日目标：每天刷新 3 个小任务
 function PlayerState:EnsureDaily()
-    local today = os.date("%Y-%m-%d")
+    local today = BeijingDate()
     if self.dailyDate ~= today then
         self.dailyDate = today
         self.dailyCatch, self.dailyRare, self.dailyEarned = 0, 0, 0
@@ -350,7 +359,7 @@ end
 
 -- 每日渔网广告次数刷新
 function PlayerState:EnsureNetDaily()
-    local today = os.date("%Y-%m-%d")
+    local today = BeijingDate()
     if self.netDailyDate ~= today then
         self.netDailyDate = today
         self.netWatchCount = {}
@@ -377,7 +386,7 @@ end
 
 -- 每日鱼饵广告次数刷新
 function PlayerState:EnsureBaitAdDaily()
-    local today = os.date("%Y-%m-%d")
+    local today = BeijingDate()
     if self.baitAdDate ~= today then
         self.baitAdDate = today
         self.baitAdCount = {}
@@ -478,6 +487,72 @@ function PlayerState:AchievementCount()
     local count = 0
     for _ in pairs(self.unlockedAchievements) do count = count + 1 end
     return count
+end
+
+-- 渔网捕捞：一次捕抓多条鱼，完成图鉴/背包/海报/每日目标记录，返回结果列表
+function PlayerState:NetCatch(locationId, luck, count)
+    local loc = GameData.locationById[locationId]
+    if not loc then return {} end
+    local results = {}
+    self:EnsureDaily()
+    for _ = 1, count do
+        -- 按钓点权重选鱼（运气加成）
+        local entries, total = {}, 0
+        for _, entry in ipairs(loc.fish) do
+            local fish = GameData.fishById[entry.id]
+            local factor = GameData.rarityLuckFactor[fish.rarity] or 0
+            local w = entry.weight * (1 + luck * factor)
+            total = total + w
+            entries[#entries + 1] = { fish = fish, w = w }
+        end
+        local fish = entries[#entries].fish
+        local roll = math.random() * total
+        local acc = 0
+        for _, e in ipairs(entries) do
+            acc = acc + e.w
+            if roll <= acc then fish = e.fish break end
+        end
+        -- 变异
+        local mutation = "normal"
+        for m = #GameData.mutations, 1, -1 do
+            local mut = GameData.mutations[m]
+            if math.random() < mut.base * (1 + luck * 0.02) then
+                mutation = mut.id
+                break
+            end
+        end
+        local mut = GameData.mutationById[mutation]
+        -- 重量与价值
+        local weight = fish.weightMin + math.random() * (fish.weightMax - fish.weightMin)
+        if mut then weight = weight * mut.weightMult end
+        weight = math.floor(weight * 100 + 0.5) / 100
+        local weightBase = (fish.weightMin + fish.weightMax) / 2
+        local value = fish.value * weight / weightBase
+        if mut then value = value * mut.valueMult end
+        value = math.max(1, math.floor(value + 0.5))
+        -- 首钓海报（在 RecordCaught 之前记 wasKnown）
+        local wasKnown = self:HasCaught(fish.id)
+        -- 记录图鉴/背包/每日目标
+        self:RecordCaught(fish.id)
+        self:RecordWeight(fish.id, weight)
+        self:RecordMutation(fish.id, mutation)
+        local entry = { fishId = fish.id, name = fish.name, rarity = fish.rarity, weight = weight, value = value, mutation = mutation }
+        self:AddToInventory(entry)
+        self:RecordCatchValue(entry)
+        if fish.rarity == "legendary" or fish.rarity == "mythic" or fish.rarity == "secret" then
+            self.caughtLegendary = true
+        end
+        if CatchHighlight[fish.rarity] and not self.catchPosters[fish.id] then
+            self.catchPosters[fish.id] = { fishId = fish.id, mutation = mutation, locationId = locationId, weight = weight, value = value, wasKnown = wasKnown }
+        end
+        self.dailyCatch = self.dailyCatch + 1
+        if fish.rarity ~= "common" and fish.rarity ~= "uncommon" then
+            self.dailyRare = self.dailyRare + 1
+        end
+        self.caughtRarity[fish.rarity] = true
+        results[#results + 1] = { name = fish.name, rarity = fish.rarity, weight = weight, value = value }
+    end
+    return results
 end
 
 return PlayerState
