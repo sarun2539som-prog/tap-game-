@@ -174,6 +174,7 @@ end
 
 local function Hook()
     if session:Hook() then
+        Vibrate("medium") -- 鱼上钩那一下的短震动
         pointer = nil
         rebuild = true
     end
@@ -867,14 +868,30 @@ local function FishingOverlay()
     elseif session.trail and idle then
         upper[2] = Label("神话线索  ·  金影出没，投进金圈挑战",13,gold,{textAlign="center"})
     end
+    local quickTapPanel
+    if session.quickTap then
+        quickTapPanel = UI.Panel { width = 180, justifyContent = "center", alignItems = "center", padding = 10,
+            backgroundColor = safe, borderRadius = 20, borderWidth = 2, borderColor = gold,
+            onPointerDown = function()
+                if session:QuickTap() then Vibrate("medium") end
+                rebuild = true
+            end,
+            children = { Label("快速点击！ " .. session.quickTap.hits .. "/" .. session.quickTap.required, 16, navy,
+                { textAlign = "center", fontWeight = "bold", pointerEvents = "none" }) } }
+    end
+    local overlayChildren = {
+        UI.Panel {width="100%",maxWidth=500,padding=8,gap=5,backgroundColor=navy,
+            borderRadius=15,pointerEvents="box-none",children=upper},
+    }
+    if quickTapPanel then
+        overlayChildren[#overlayChildren+1] = UI.Panel {position="absolute",top="40%",left=0,right=0,alignItems="center",
+            pointerEvents="box-none",children={quickTapPanel}}
+    end
+    overlayChildren[#overlayChildren+1] = UI.Panel {width="100%",maxWidth=460,padding=14,gap=8,backgroundColor=navy,
+        borderRadius=22,children=bottom,pointerEvents="box-none"}
     return UI.SafeAreaView {
         width="100%",height="100%",nativeMenuInset=true,padding=14,justifyContent="space-between",
-        alignItems="center",pointerEvents="box-none",children={
-            UI.Panel {width="100%",maxWidth=500,padding=8,gap=5,backgroundColor=navy,
-                borderRadius=15,pointerEvents="box-none",children=upper},
-            UI.Panel {width="100%",maxWidth=460,padding=14,gap=8,backgroundColor=navy,
-                borderRadius=22,children=bottom,pointerEvents="box-none"},
-        },
+        alignItems="center",pointerEvents="box-none",children=overlayChildren,
     }
 end
 
