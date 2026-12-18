@@ -370,12 +370,21 @@ local function water(b,s,t,h)
         x=200+s.fishX*139
         y=h*(.465+.16*(1-s.stamina/s.fish.stamina))
         local jump=s.surge>0 and s.fish.stamina>=5 and sin(pi*s.surge/math.min(.55,s.fish.struggle*.55)) or 0
+        -- 鱼跃出水面：leap 时跃起更高，带水花
+        local leapH = 0
+        if s.leap and s.leap > 0 then
+            leapH = math.sin(pi * (1 - s.leap / .6)) * 58
+        end
+        -- 体力可视化：越虚弱摆尾越慢
+        local energy = math.max(0, s.stamina / s.fish.stamina)
+        local tailT = t * (0.6 + energy)
         if s.duel then
-            koi(b,x,y+6-jump*46,t*1.4,s.direction)
+            koi(b,x,y+6-jump*46-leapH,t*1.4,s.direction)
             if s:SurgeSoon() then b.oval(0xFF835B,235,x,y,54,18,3) end
         else
-            shadow(b,x,y+9-jump*65,1.3+s.fish.stamina*.065,s.direction,t*2,jump>.1)
+            shadow(b,x,y+9-jump*65-leapH,1.3+s.fish.stamina*.065,s.direction,tailT,jump>.1 or leapH>5)
         end
+        if leapH > 5 then splash(b,x,y+leapH,0.5) end
         -- 竿尖瞄准标记与规则层用同一个容错范围。
         local u=200+s.rodX*139
         local tint=abs(s.fishX-s.rodX)<=s:TrackingRange() and 0x99FFD9 or 0xFFBD5B

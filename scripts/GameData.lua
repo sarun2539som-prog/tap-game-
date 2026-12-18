@@ -204,9 +204,9 @@ GameData.baits = {
 
 -- 天气
 GameData.weathers = {
-    { id = "sunny",  name = "晴天", luckBonus = 0,  waitReduce = 0.00 },
-    { id = "cloudy", name = "阴天", luckBonus = 5,  waitReduce = 0.05 },
-    { id = "rainy",  name = "雨天", luckBonus = 15, waitReduce = 0.15 },
+    { id = "sunny",  name = "晴天", luckBonus = 0,  waitReduce = 0.00, struggleMul = 0.85 },
+    { id = "cloudy", name = "阴天", luckBonus = 5,  waitReduce = 0.05, struggleMul = 1.0 },
+    { id = "rainy",  name = "雨天", luckBonus = 15, waitReduce = 0.15, struggleMul = 1.2 },
 }
 
 -- 成就
