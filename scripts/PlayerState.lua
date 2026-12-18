@@ -212,8 +212,8 @@ function PlayerState:CheckLakeGoals()
     end
     if self.maxWeightEver >= 5 and not self.goalRewards.weight then
         self.goalRewards.weight = true
-        self.rodCredit = 50
-        earned[#earned+1] = "大鱼上岸 · 强化券 50 金币"
+        self.rodCredit = 60
+        earned[#earned+1] = "大鱼上岸 · 强化券 60 金币"
     end
     return earned
 end
