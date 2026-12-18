@@ -30,14 +30,14 @@ GameData.mutationRank = { normal = 0, shiny = 1, giant = 1, golden = 2, mythic =
 GameData.nets = {
     { id = "net",    name = "渔网",     catchCount = 5,  rareBonus = 0,  dailyLimit = 0, maxHold = 3 },
     { id = "big",    name = "大渔网",   catchCount = 10, rareBonus = 0,  dailyLimit = 3, maxHold = 3 },
-    { id = "golden", name = "黄金渔网", catchCount = 20, rareBonus = 30, dailyLimit = 1, maxHold = 3 },
+    { id = "golden", name = "黄金渔网", catchCount = 15, rareBonus = 20, dailyLimit = 1, maxHold = 3 },
 }
 GameData.netById = {}
 for _, net in ipairs(GameData.nets) do GameData.netById[net.id] = net end
 
 -- 钓竿强化：0 到 maxEnhance 级，每级 +3% 绿区、+2 运气、每 2 级 +1 鱼线
 GameData.maxEnhance = 10
-GameData.enhanceCost = function(level) return 50 * (level + 1) * (level + 1) end
+GameData.enhanceCost = function(level) return math.floor(60 * (level + 1) ^ 1.6) end
 GameData.enhanceZoneBonus = 0.03
 GameData.enhanceLuck = 2
 
@@ -88,27 +88,27 @@ GameData.fish = {
     { id = "giant_squid",      name = "大王乌贼", rarity = "legendary", value = 800,  stamina = 10, speed = 0.88, zoneSize = 0.13, struggle = 0.9, weightMin = 50.0, weightMax = 300.0 },
     { id = "leviathan",        name = "利维坦",   rarity = "mythic",    value = 2000, stamina = 12, speed = 0.92, zoneSize = 0.11, struggle = 0.8, weightMin = 100.0, weightMax = 500.0 },
     -- 沼泽
-    { id = "loach",            name = "泥鳅",     rarity = "common",    value = 11,   stamina = 3,  speed = 0.40, zoneSize = 0.28, struggle = 2.3, weightMin = 0.05, weightMax = 0.2 },
-    { id = "ricefish",         name = "青鳉",     rarity = "common",    value = 10,   stamina = 3,  speed = 0.38, zoneSize = 0.29, struggle = 2.4, weightMin = 0.01, weightMax = 0.05 },
-    { id = "swamp_eel",        name = "黄鳝",     rarity = "uncommon",  value = 35,   stamina = 4,  speed = 0.50, zoneSize = 0.24, struggle = 1.9, weightMin = 0.2, weightMax = 1.0 },
-    { id = "bullfrog",         name = "牛蛙",     rarity = "uncommon",  value = 30,   stamina = 4,  speed = 0.46, zoneSize = 0.25, struggle = 2.0, weightMin = 0.2, weightMax = 0.8 },
-    { id = "mudskipper",       name = "弹涂鱼",   rarity = "rare",      value = 75,   stamina = 5,  speed = 0.58, zoneSize = 0.20, struggle = 1.6, weightMin = 0.1, weightMax = 0.5 },
-    { id = "water_snake",      name = "水蛇",     rarity = "rare",      value = 85,   stamina = 5,  speed = 0.60, zoneSize = 0.19, struggle = 1.6, weightMin = 1.0, weightMax = 4.0 },
-    { id = "giant_eel",        name = "巨鳗",     rarity = "epic",      value = 160,  stamina = 7,  speed = 0.66, zoneSize = 0.18, struggle = 1.4, weightMin = 3.0, weightMax = 12.0 },
-    { id = "alligator_gar",    name = "鳄雀鳝",   rarity = "epic",      value = 200,  stamina = 7,  speed = 0.68, zoneSize = 0.17, struggle = 1.3, weightMin = 5.0, weightMax = 20.0 },
-    { id = "swamp_dragon",     name = "沼龙",     rarity = "legendary", value = 520,  stamina = 9,  speed = 0.82, zoneSize = 0.14, struggle = 1.0, weightMin = 10.0, weightMax = 40.0 },
-    { id = "bog_guardian",     name = "沼泽守护者", rarity = "secret",  value = 2800, stamina = 13, speed = 0.90, zoneSize = 0.10, struggle = 0.7, weightMin = 20.0, weightMax = 60.0 },
+    { id = "loach",            name = "泥鳅",     rarity = "common",    value = 15,   stamina = 3,  speed = 0.40, zoneSize = 0.28, struggle = 2.3, weightMin = 0.05, weightMax = 0.2 },
+    { id = "ricefish",         name = "青鳉",     rarity = "common",    value = 14,   stamina = 3,  speed = 0.38, zoneSize = 0.29, struggle = 2.4, weightMin = 0.01, weightMax = 0.05 },
+    { id = "swamp_eel",        name = "黄鳝",     rarity = "uncommon",  value = 52,   stamina = 4,  speed = 0.50, zoneSize = 0.24, struggle = 1.9, weightMin = 0.2, weightMax = 1.0 },
+    { id = "bullfrog",         name = "牛蛙",     rarity = "uncommon",  value = 45,   stamina = 4,  speed = 0.46, zoneSize = 0.25, struggle = 2.0, weightMin = 0.2, weightMax = 0.8 },
+    { id = "mudskipper",       name = "弹涂鱼",   rarity = "rare",      value = 110,  stamina = 5,  speed = 0.58, zoneSize = 0.20, struggle = 1.6, weightMin = 0.1, weightMax = 0.5 },
+    { id = "water_snake",      name = "水蛇",     rarity = "rare",      value = 125,  stamina = 5,  speed = 0.60, zoneSize = 0.19, struggle = 1.6, weightMin = 1.0, weightMax = 4.0 },
+    { id = "giant_eel",        name = "巨鳗",     rarity = "epic",      value = 230,  stamina = 7,  speed = 0.66, zoneSize = 0.18, struggle = 1.4, weightMin = 3.0, weightMax = 12.0 },
+    { id = "alligator_gar",    name = "鳄雀鳝",   rarity = "epic",      value = 280,  stamina = 7,  speed = 0.68, zoneSize = 0.17, struggle = 1.3, weightMin = 5.0, weightMax = 20.0 },
+    { id = "swamp_dragon",     name = "沼龙",     rarity = "legendary", value = 700,  stamina = 9,  speed = 0.82, zoneSize = 0.14, struggle = 1.0, weightMin = 10.0, weightMax = 40.0 },
+    { id = "bog_guardian",     name = "沼泽守护者", rarity = "secret",  value = 3200, stamina = 13, speed = 0.90, zoneSize = 0.10, struggle = 0.7, weightMin = 20.0, weightMax = 60.0 },
     -- 冰湖
-    { id = "arctic_char",      name = "北极红点鲑", rarity = "common",  value = 18,   stamina = 4,  speed = 0.45, zoneSize = 0.27, struggle = 2.0, weightMin = 0.5, weightMax = 2.0 },
-    { id = "whitefish",        name = "白鲑",     rarity = "common",    value = 16,   stamina = 4,  speed = 0.44, zoneSize = 0.27, struggle = 2.1, weightMin = 0.5, weightMax = 2.5 },
-    { id = "grayling",         name = "茴鱼",     rarity = "uncommon",  value = 42,   stamina = 5,  speed = 0.52, zoneSize = 0.23, struggle = 1.8, weightMin = 0.3, weightMax = 1.5 },
-    { id = "burbot",           name = "江鳕",     rarity = "uncommon",  value = 48,   stamina = 5,  speed = 0.55, zoneSize = 0.22, struggle = 1.7, weightMin = 1.0, weightMax = 4.0 },
-    { id = "salmon",           name = "鲑鱼",     rarity = "rare",      value = 100,  stamina = 6,  speed = 0.62, zoneSize = 0.19, struggle = 1.5, weightMin = 2.0, weightMax = 8.0 },
-    { id = "trout",            name = "鳟鱼",     rarity = "rare",      value = 95,   stamina = 6,  speed = 0.60, zoneSize = 0.20, struggle = 1.5, weightMin = 1.0, weightMax = 5.0 },
-    { id = "pike",             name = "白斑狗鱼", rarity = "epic",      value = 190,  stamina = 7,  speed = 0.70, zoneSize = 0.17, struggle = 1.3, weightMin = 3.0, weightMax = 15.0 },
-    { id = "sturgeon",         name = "鲟鱼",     rarity = "epic",      value = 240,  stamina = 8,  speed = 0.68, zoneSize = 0.16, struggle = 1.2, weightMin = 20.0, weightMax = 80.0 },
-    { id = "ice_dragonfish",   name = "冰龙鱼",   rarity = "legendary", value = 650,  stamina = 9,  speed = 0.84, zoneSize = 0.14, struggle = 1.0, weightMin = 5.0, weightMax = 20.0 },
-    { id = "frost_leviathan",  name = "霜巨人",   rarity = "mythic",    value = 2200, stamina = 12, speed = 0.90, zoneSize = 0.11, struggle = 0.8, weightMin = 100.0, weightMax = 400.0 },
+    { id = "arctic_char",      name = "北极红点鲑", rarity = "common",  value = 22,   stamina = 4,  speed = 0.45, zoneSize = 0.27, struggle = 2.0, weightMin = 0.5, weightMax = 2.0 },
+    { id = "whitefish",        name = "白鲑",     rarity = "common",    value = 20,   stamina = 4,  speed = 0.44, zoneSize = 0.27, struggle = 2.1, weightMin = 0.5, weightMax = 2.5 },
+    { id = "grayling",         name = "茴鱼",     rarity = "uncommon",  value = 55,   stamina = 5,  speed = 0.52, zoneSize = 0.23, struggle = 1.8, weightMin = 0.3, weightMax = 1.5 },
+    { id = "burbot",           name = "江鳕",     rarity = "uncommon",  value = 62,   stamina = 5,  speed = 0.55, zoneSize = 0.22, struggle = 1.7, weightMin = 1.0, weightMax = 4.0 },
+    { id = "salmon",           name = "鲑鱼",     rarity = "rare",      value = 125,  stamina = 6,  speed = 0.62, zoneSize = 0.19, struggle = 1.5, weightMin = 2.0, weightMax = 8.0 },
+    { id = "trout",            name = "鳟鱼",     rarity = "rare",      value = 120,  stamina = 6,  speed = 0.60, zoneSize = 0.20, struggle = 1.5, weightMin = 1.0, weightMax = 5.0 },
+    { id = "pike",             name = "白斑狗鱼", rarity = "epic",      value = 250,  stamina = 7,  speed = 0.70, zoneSize = 0.17, struggle = 1.3, weightMin = 3.0, weightMax = 15.0 },
+    { id = "sturgeon",         name = "鲟鱼",     rarity = "epic",      value = 320,  stamina = 8,  speed = 0.68, zoneSize = 0.16, struggle = 1.2, weightMin = 20.0, weightMax = 80.0 },
+    { id = "ice_dragonfish",   name = "冰龙鱼",   rarity = "legendary", value = 850,  stamina = 9,  speed = 0.84, zoneSize = 0.14, struggle = 1.0, weightMin = 5.0, weightMax = 20.0 },
+    { id = "frost_leviathan",  name = "霜巨人",   rarity = "mythic",    value = 2800, stamina = 12, speed = 0.90, zoneSize = 0.11, struggle = 0.8, weightMin = 100.0, weightMax = 400.0 },
 }
 
 -- 场地（钓点）
