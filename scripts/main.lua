@@ -14,6 +14,7 @@ local SaveLoad = require("SaveLoad")
 local Weather = require("Weather")
 local Theme = require("ui/Theme")
 local Widgets = require("ui/Widgets")
+local Aquarium = require("ui/Aquarium")
 
 -- 颜色与常量（来自 Theme）
 local C = Theme.C
@@ -102,7 +103,11 @@ local function GoSettings() screen = "settings"; rebuild = true end
 local function GoRecords()
     screen = "records"; rebuild = true
 end
-local function GoAquarium() screen = "aquarium"; rebuild = true end
+local tankClock, selectedFish = 0, 0
+local function GoAquarium()
+    selectedFish = player:AquariumCount()
+    screen, rebuild = "aquarium", true
+end
 
 -- 浮在当前页面上，滚动到任一钓点也能看见。连续点击只保留最新一条。
 local function InsufficientCoins()
@@ -297,13 +302,12 @@ local function SellAll()
     end
 end
 
-local function ShowFish(index)
+local function PutInAquarium(index)
     if player:AddToAquarium(index) then
-        toast = "已放入水族箱"
-        SaveNow(); rebuild = true
+        SaveNow()
+        GoAquarium()
     else
-        toast = "水族箱已满"
-        rebuild = true
+        Toast.Show("水族箱已满", {type="warning", duration=1.5, showClose=false})
     end
 end
 
@@ -317,7 +321,12 @@ local function SellOne(index)
 end
 
 local function RemoveFish(index)
+    if player:InventoryCount() >= INVENTORY_CAPACITY then
+        Toast.Show("背包已满", {type="warning", duration=1.5, showClose=false})
+        return
+    end
     if player:RemoveFromAquarium(index) then
+        selectedFish = math.min(index, player:AquariumCount())
         SaveNow(); rebuild = true
     end
 end
@@ -539,7 +548,7 @@ local function Collection()
                     local mutation = player:GetBestMutation(fish.id)
                     local mutName = (mutation ~= "normal" and GameData.mutationById[mutation]) and GameData.mutationById[mutation].name or nil
                     cardChildren = {
-                        FishThumb { fishId = fish.id, mutation = mutation, width = "100%", height = 88, flexShrink = 0 },
+                        FishThumb { id = "thumb-"..fish.id, fishId = fish.id, mutation = mutation, width = "100%", height = 88, flexShrink = 0 },
                         Label(fish.name, 12, C.ink, { fontWeight = "bold", textAlign = "center", whiteSpace = "nowrap" }),
                         Label(GameData.rarityLabel[fish.rarity], 9.5, RARITY_COLOR[fish.rarity], { textAlign = "center", whiteSpace = "nowrap" }),
                         Label("最大 " .. maxW .. " 斤 · " .. fish.value .. " 金币", 9, C.sub, { textAlign = "center", whiteSpace = "nowrap" }),
@@ -554,7 +563,7 @@ local function Collection()
                     end
                 else
                     cardChildren = {
-                        FishThumb { fishId = fish.id, locked = true, rarity = fish.rarity, width = "100%", height = 88, flexShrink = 0 },
+                        FishThumb { id = "thumb-"..fish.id, fishId = fish.id, locked = true, width = "100%", height = 88, flexShrink = 0 },
                         Label("未发现", 12, C.sub, { fontWeight = "bold", textAlign = "center", whiteSpace = "nowrap" }),
                         Label(GameData.rarityLabel[fish.rarity], 9.5, RARITY_COLOR[fish.rarity], { textAlign = "center", whiteSpace = "nowrap" }),
                     }
@@ -586,8 +595,8 @@ local function Inventory()
             Label(entry.value .. " 金币", 10, C.accent, { whiteSpace = "nowrap" }),
         }, 8)
         local buttons = Row({
-            UI.Panel { flexGrow = 1, children = { Button("展示", "show-" .. i, function() ShowFish(i) end, true) } },
-            UI.Panel { flexGrow = 1, children = { Button("卖出", "sell-" .. i, function() SellOne(i) end, true) } },
+            Slot(Button("放入水族箱", "show-" .. i, function() PutInAquarium(i) end, true)),
+            Slot(Button("卖出", "sell-" .. i, function() SellOne(i) end, true)),
         }, 8)
         children[#children + 1] = UI.Panel { width = "100%", padding = 12, gap = 8,
             backgroundColor = C.paper2, borderWidth = 1, borderColor = C.line, borderRadius = 3,
@@ -605,28 +614,40 @@ local function Inventory()
 end
 
 local function AquariumScreen()
-    local children = {
-        Label("水族箱", 18, C.ink, { fontWeight = "bold", textAlign = "center" }),
-        Label("展示 " .. player:AquariumCount() .. " / " .. PlayerState.AQUARIUM_CAPACITY, 11, C.sub, { textAlign = "center" }),
-    }
-    for i, entry in ipairs(player.aquarium) do
-        local row = {
-            Label(entry.name, 12, C.ink, { whiteSpace = "nowrap" }),
-            Label(GameData.rarityLabel[entry.rarity] or "", 10, RARITY_COLOR[entry.rarity] or C.sub, { whiteSpace = "nowrap" }),
-            Label(entry.weight .. " 斤", 10, C.sub, { whiteSpace = "nowrap" }),
-        }
-        if entry.mutation and entry.mutation ~= "normal" and GameData.mutationById[entry.mutation] then
-            row[#row + 1] = Label(GameData.mutationById[entry.mutation].name, 10, MUTATION_COLOR[entry.mutation], { whiteSpace = "nowrap" })
+    local count = player:AquariumCount()
+    local function selectFish(index)
+        selectedFish, rebuild = index, true
+    end
+    local entry = player.aquarium[selectedFish]
+    local controls = {}
+    if entry then
+        local mutation = GameData.mutationById[entry.mutation]
+        local name = (mutation and mutation.name.." · " or "")..entry.name
+        controls[1] = Row({
+            Label(name,18,ivory,{fontWeight="bold",flexGrow=1,flexShrink=1}),
+            Label(entry.weight.." 斤",14,gold,{whiteSpace="nowrap"}),
+        },8,{width="100%"})
+        local actions = {}
+        if count>1 then
+            actions[1] = Slot(CampButton("下一条","tank-next",function() selectFish(selectedFish%count+1) end))
         end
-        children[#children + 1] = UI.Panel { width = "100%", padding = 12, gap = 8,
-            backgroundColor = C.paper2, borderWidth = 1, borderColor = C.line, borderRadius = 3,
-            children = { Row(row, 8), Button("放回背包", "remove-" .. i, function() RemoveFish(i) end, true) } }
+        actions[#actions+1] = Slot(CampButton("放回背包","tank-remove",function() RemoveFish(selectedFish) end,true))
+        controls[2] = Row(actions,8,{width="100%"})
+    else
+        controls[1] = Label("从背包挑一条鱼放进来吧",14,ivory,{textAlign="center"})
     end
-    if player:AquariumCount() == 0 then
-        children[#children + 1] = Label("水族箱还是空的，把稀有鱼展示进来吧", 11, C.sub, { textAlign = "center", marginTop = 8 })
-    end
-    children[#children + 1] = UI.Panel { width = "100%", marginTop = 4, children = { Button("返 回", "back-home", GoHome, true) } }
-    return UI.Panel { width = "100%", gap = 8, children = children }
+    return UI.Panel {width="100%",height="100%",backgroundColor={7,36,52,255},children={
+        UI.SafeAreaView {width="100%",height="100%",nativeMenuInset=true,children={
+            Row({
+                UI.Panel {width=76,children={CampButton("营地","back-home",GoHome)}},
+                Label("水族箱  "..count.." / "..PlayerState.AQUARIUM_CAPACITY,16,ivory,
+                    {flexGrow=1,textAlign="center",fontWeight="bold"}),
+                UI.Panel {width=76,children={CampButton("背包","tank-bag",GoInventory)}},
+            },6,{width="100%",padding=12}),
+            Aquarium(player.aquarium,selectedFish,tankClock,selectFish),
+            UI.Panel {width="100%",padding=16,gap=10,children=controls},
+        }},
+    }}
 end
 
 local function Achievements()
@@ -1087,8 +1108,8 @@ local function CreateUI()
         return
     end
     local content
-    if screen == "home" then
-        root = Home()
+    if screen == "home" or screen == "aquarium" then
+        root = screen == "home" and Home() or AquariumScreen()
         UI.SetRoot(root,true)
         rebuild=false
         return
@@ -1096,7 +1117,6 @@ local function CreateUI()
     elseif screen == "shop" then content = Shop()
     elseif screen == "collection" then content = Collection()
     elseif screen == "inventory" then content = Inventory()
-    elseif screen == "aquarium" then content = AquariumScreen()
     elseif screen == "achievements" then content = Achievements()
     elseif screen == "records" then content = RecordsScreen()
     elseif screen == "settings" then content = Settings()
@@ -1187,6 +1207,9 @@ function HandleUpdate(eventType, eventData)
     if screen=="home" and not rebuild then
         local camp=root:FindById("camp-view")
         if camp then camp.clock=(camp.clock+dt)%3600 end
+    elseif screen == "aquarium" and not rebuild then
+        tankClock = tankClock + dt
+        root:FindById("tank").clock = tankClock
     end
     fishingAudio:Update(dt, screen, session)
     if not rebuild and (screen == "fishing" or screen == "grip" or screen == "result") then
