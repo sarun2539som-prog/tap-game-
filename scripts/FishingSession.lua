@@ -220,22 +220,23 @@ function Session:_tickReeling(dt)
             if self.struggleTimer <= 0 then
                 -- 垂死挣扎：体力不足 30% 时冲刺更频繁，最后时刻最紧张。
                 local frantic = self.stamina < self.fish.stamina * 0.3
-                -- 30% 概率假动作（突然变向），否则正常冲刺
-                local fakeRoll = self:_rand(0, 1)
-                if fakeRoll > 0.05 and fakeRoll < 0.35 then
-                    self.direction = -self.direction
-                    self.fake = .35
-                else
-                    self.struggleTimer = fish.struggle * (frantic and 0.55 or 1) * weatherStruggle
-                    self.warning = .4
-                end
+                self.struggleTimer = fish.struggle * (frantic and 0.55 or 1) * weatherStruggle
+                self.warning = .4
             end
+        end
+    end
+    -- 假动作：平静期每帧小概率突然变向（独立于冲刺，不依赖挣扎周期）
+    if self.fake <= 0 and self.warning <= 0 and self.surge <= 0 and self.tired <= 0 and not self.duel and not self.lesson then
+        local fakeRoll = self:_rand(0, 1)
+        if fakeRoll > 0.60 and fakeRoll < 0.615 then
+            self.direction = -self.direction
+            self.fake = .35
         end
     end
     -- 鱼跃出水面：随机触发，跃起时收线张力剧增，必须松手
     if self.leap <= 0 and not self.duel and not self.lesson and self.surge <= 0 and self.warning <= 0 and self.fake <= 0 then
         local leapRoll = self:_rand(0, 1)
-        if leapRoll > 0.98 and leapRoll < 0.9815 then
+        if leapRoll > 0.60 and leapRoll < 0.61 then
             self.leap = .6
         end
     end
@@ -248,7 +249,7 @@ function Session:_tickReeling(dt)
     -- 随机快速点击 QTE：拉扯过程中随机弹出快速点击，成功削鱼体力，失败涨张力
     if not self.quickTap and not self.duel and not self.lesson and self.surge <= 0 and self.fake <= 0 and self.leap <= 0 then
         local tapRoll = self:_rand(0, 1)
-        if tapRoll > 0.05 and tapRoll < 0.056 then
+        if tapRoll > 0.60 and tapRoll < 0.62 then
             self.quickTap = { time = 2.5, hits = 0, required = 5 }
         end
     end
@@ -301,7 +302,7 @@ function Session:_tickReeling(dt)
         if self.stamina <= 0 then
             -- 小概率进阶：体力回满，难度更高（普通鱼，只进阶一次）
             local evoRoll = self:_rand(0, 1)
-            if not self.evolved and not self.duel and not self.lesson and evoRoll > 0.05 and evoRoll < 0.17 then
+            if not self.evolved and not self.duel and not self.lesson and evoRoll > 0.60 and evoRoll < 0.80 then
                 self.evolved = true
                 self.advanceFlag = true
                 self.stamina = self.fish.stamina
