@@ -50,6 +50,7 @@ local lastWarning = false
 local lastStrainVibe = 0
 local lastSurge = false
 local lastEvolved = false
+local showRank = false
 local lastGoals, firstReward = {}, 0
 local function NewAngler() return player:CaughtCount()==0 and not player:HasAchievement("first_catch") end
 
@@ -251,6 +252,10 @@ local function FinishFishing()
     player:RecordWeight(fish.id, session.weight)
     player:RecordMutation(fish.id, session.mutation)
     player:AddToInventory({
+        fishId = fish.id, name = fish.name, rarity = fish.rarity,
+        weight = session.weight, value = session.caughtValue, mutation = session.mutation,
+    })
+    player:RecordCatchValue({
         fishId = fish.id, name = fish.name, rarity = fish.rarity,
         weight = session.weight, value = session.caughtValue, mutation = session.mutation,
     })
@@ -887,6 +892,26 @@ local function FishingOverlay()
     if quickTapPanel then
         overlayChildren[#overlayChildren+1] = UI.Panel {position="absolute",top="40%",left=0,right=0,alignItems="center",
             pointerEvents="box-none",children={quickTapPanel}}
+    end
+    -- 价值排行榜：右上角按钮 + Top 10 浮层
+    overlayChildren[#overlayChildren+1] = UI.Panel {position="absolute",top=62,right=10,width=48,height=48,
+        justifyContent="center",alignItems="center",backgroundColor=navy,borderRadius=24,borderWidth=1,borderColor=gold,
+        onPointerDown=function() showRank = not showRank; rebuild = true end,
+        children={Label("榜",14,gold,{textAlign="center",fontWeight="bold",pointerEvents="none"})}}
+    if showRank then
+        local rankChildren = { Label("价值榜 · Top 10", 13, gold, {textAlign="center",fontWeight="bold",whiteSpace="nowrap"}) }
+        local topCatch = player:GetTopCatch()
+        if #topCatch == 0 then
+            rankChildren[#rankChildren+1] = Label("还没钓到鱼", 11, ivory, {textAlign="center"})
+        else
+            for i, entry in ipairs(topCatch) do
+                local col = i == 1 and gold or (i <= 3 and {255,205,130,255} or ivory)
+                rankChildren[#rankChildren+1] = Label(i .. ". " .. entry.name .. "  " .. entry.value .. " 金币", 11, col, {whiteSpace="nowrap"})
+            end
+        end
+        overlayChildren[#overlayChildren+1] = UI.Panel {position="absolute",top=116,right=8,width=190,padding=10,gap=3,
+            backgroundColor=navy,borderRadius=12,borderWidth=1,borderColor=gold,
+            children=rankChildren}
     end
     overlayChildren[#overlayChildren+1] = UI.Panel {width="100%",maxWidth=460,padding=14,gap=8,backgroundColor=navy,
         borderRadius=22,children=bottom,pointerEvents="box-none"}

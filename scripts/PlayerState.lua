@@ -31,6 +31,7 @@ function PlayerState.New()
     self.inventory = {}
     self.aquarium = {}
     self.catchPosters = {} -- fishId -> data from the first successful catch
+    self.topCatch = {} -- 价值 Top 10（单条渔获，按 value 降序）
     self.collectionRewards = {} -- locationId -> true（已领取集齐奖励）
     self.unlockedAchievements = {}
     self.seenTutorial = false
@@ -230,6 +231,16 @@ function PlayerState:RecordMutation(fishId, mutationId)
     end
 end
 function PlayerState:GetBestMutation(fishId) return self.bestMutation[fishId] or "normal" end
+
+-- 价值排行榜：记录单条渔获价值 Top 10
+function PlayerState:RecordCatchValue(entry)
+    self.topCatch[#self.topCatch + 1] = entry
+    table.sort(self.topCatch, function(a, b) return a.value > b.value end)
+    while #self.topCatch > 10 do
+        self.topCatch[#self.topCatch] = nil
+    end
+end
+function PlayerState:GetTopCatch() return self.topCatch end
 
 -- 背包与卖鱼
 function PlayerState:AddToInventory(entry) table.insert(self.inventory, entry) end
