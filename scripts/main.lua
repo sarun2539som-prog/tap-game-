@@ -110,6 +110,7 @@ local function GoAquarium()
     selectedFish = player:AquariumCount()
     screen, rebuild = "aquarium", true
 end
+local function GoGoals() screen, rebuild = "goals", true end
 
 -- 浮在当前页面上，滚动到任一钓点也能看见。连续点击只保留最新一条。
 local function InsufficientCoins()
@@ -259,6 +260,18 @@ local function FinishFishing()
         fishId = fish.id, name = fish.name, rarity = fish.rarity,
         weight = session.weight, value = session.caughtValue, mutation = session.mutation,
     })
+    -- 每日目标 + 主线目标记录
+    player:EnsureDaily()
+    player.dailyCatch = player.dailyCatch + 1
+    if fish.rarity ~= "common" and fish.rarity ~= "uncommon" then
+        player.dailyRare = player.dailyRare + 1
+    end
+    player.caughtRarity[fish.rarity] = true
+    local questDone = player:CheckMainQuest()
+    if questDone then
+        toast = "主线目标完成：" .. questDone.name .. " +" .. questDone.reward .. " 金币"
+    end
+    player:UpdateDaily()
     lastAchievements = player:CheckAchievements()
     lastGoals = player:CheckLakeGoals()
     for _,ach in ipairs(lastAchievements) do
@@ -295,6 +308,8 @@ end
 local function TryUnlockLocation(id)
     if player:UnlockLocation(id) then
         lastAchievements = player:CheckAchievements()
+        local questDone = player:CheckMainQuest()
+        if questDone then toast = "主线目标完成：" .. questDone.name .. " +" .. questDone.reward .. " 金币" end
         SaveNow(); rebuild = true
     end
 end
@@ -303,6 +318,9 @@ local function SellAll()
     local total = player:SellAll()
     if total > 0 then
         toast = "卖出 " .. total .. " 金币"
+        player:EnsureDaily()
+        player.dailyEarned = player.dailyEarned + total
+        player:UpdateDaily()
         lastAchievements = player:CheckAchievements()
         SaveNow()
         rebuild = true
@@ -322,6 +340,9 @@ local function SellOne(index)
     local value = player:SellFish(index)
     if value > 0 then
         toast = "卖出 " .. value .. " 金币"
+        player:EnsureDaily()
+        player.dailyEarned = player.dailyEarned + value
+        player:UpdateDaily()
         lastAchievements = player:CheckAchievements()
         SaveNow(); rebuild = true
     end
@@ -361,8 +382,9 @@ local function Home()
         Row({Shortcut("地图","go-fish",GoLocations),Shortcut("图鉴","go-collection",GoCollection),
              Shortcut("背包","go-inventory",GoInventory)},6),
         Row({Shortcut("商店","go-shop",GoShop),Shortcut("水族箱","go-aquarium",GoAquarium),
-             Shortcut("目标","go-achievements",GoAchievements)},6),
-        Row({Shortcut("记录","go-records",GoRecords),Shortcut("设置","go-settings",GoSettings)},6),
+             Shortcut("目标","go-goals",GoGoals)},6),
+        Row({Shortcut("记录","go-records",GoRecords),Shortcut("成就","go-achievements",GoAchievements),
+             Shortcut("设置","go-settings",GoSettings)},6),
     }
     if toast then table.insert(panel,1,Label(toast,12,gold,{textAlign="center"})) end
     local line = NewAngler() and "湖面上，第一群鱼正游向岸边" or
@@ -749,6 +771,41 @@ local function Settings()
         Label("存档会在钓鱼、买卖、解锁后自动保存", 10, C.sub, { textAlign = "center" }),
         UI.Panel { width = "100%", marginTop = 4, children = { Button("返 回", "back-home", GoHome, true) } },
     } }
+end
+
+local function Goals()
+    player:EnsureDaily()
+    player:UpdateDaily()
+    local children = { Label("目标", 18, C.ink, { fontWeight = "bold", textAlign = "center" }) }
+    -- 主线目标
+    local quest = player:CurrentMainQuest()
+    children[#children + 1] = Label("主线目标", 13, C.ink, { fontWeight = "bold", marginTop = 6 })
+    if quest then
+        children[#children + 1] = Label(quest.name, 14, C.accent, { fontWeight = "bold" })
+        children[#children + 1] = Label(quest.desc .. "  ·  奖励 " .. quest.reward .. " 金币", 11, C.sub, {})
+    else
+        children[#children + 1] = Label("主线目标全部完成！", 13, C.green, { fontWeight = "bold" })
+    end
+    -- 每日目标
+    children[#children + 1] = Label("每日目标", 13, C.ink, { fontWeight = "bold", marginTop = 8 })
+    for i, g in ipairs(player.dailyGoals) do
+        local prog = 0
+        if g.type == "catch" then prog = player.dailyCatch
+        elseif g.type == "rare" then prog = player.dailyRare
+        elseif g.type == "earn" then prog = player.dailyEarned end
+        local rowChildren = { Label(g.name .. "  " .. math.min(prog, g.target) .. "/" .. g.target, 11, g.done and C.green or C.sub, { whiteSpace = "nowrap" }) }
+        if g.claimed then
+            rowChildren[1] = Label(g.name .. "  ✓已领取", 11, C.green, { whiteSpace = "nowrap" })
+        elseif g.done then
+            rowChildren[1] = Label(g.name .. "  ✓可领取 +" .. g.reward, 11, C.green, { whiteSpace = "nowrap" })
+            rowChildren[#rowChildren + 1] = UI.Panel { width = 80, flexShrink = 0, children = {
+                Button("领取", "claim-daily-" .. i, function() player:ClaimDailyGoal(i) SaveNow(); rebuild = true end, true) } }
+        end
+        children[#children + 1] = Row(rowChildren, 8, { justifyContent = "space-between" })
+    end
+    children[#children + 1] = Label("每天 0 点刷新", 10, C.sub, { textAlign = "center", marginTop = 4 })
+    children[#children + 1] = UI.Panel { width = "100%", marginTop = 4, children = { Button("返 回", "back-home", GoHome, true) } }
+    return UI.Panel { width = "100%", gap = 6, children = children }
 end
 
 local function Hint()
@@ -1163,6 +1220,7 @@ local function CreateUI()
     elseif screen == "achievements" then content = Achievements()
     elseif screen == "records" then content = RecordsScreen()
     elseif screen == "settings" then content = Settings()
+    elseif screen == "goals" then content = Goals()
     elseif screen == "bait" then content = BaitPicker() end
 
     local narrow = UI.GetWidth() < 550

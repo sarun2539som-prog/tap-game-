@@ -536,7 +536,7 @@ V.atFrame(650,function()
     V.assert(Find("angler-view")~=nil and (Find("first-map") or Find("inventory-button"))~=nil,"举鱼展示和奖励入口")
     if Find("first-map") then
         local saved = PlayerState.New()
-        V.assert(require("SaveLoad").Load(saved) and saved.coins==110 and saved:HasCaught("carp"),"首钓入包并获得 50 金币")
+        V.assert(require("SaveLoad").Load(saved) and saved.coins==160 and saved:HasCaught("carp"),"首钓入包并获得成就+主线奖励")
         Click("back-locations")
     end
 end)
