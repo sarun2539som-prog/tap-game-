@@ -52,6 +52,7 @@ function Session:Reset()
     self.warning, self.tired = 0, 0
     self.stamina, self.tension = 0, 0
     self.quickTap = nil
+    self.fake, self.leap = 0, 0
     self.result, self.grip = nil, nil
 end
 
@@ -194,7 +195,14 @@ function Session:_tickReeling(dt)
         self.surge = math.max(0, self.surge - dt)
     else
         -- 普通鱼：平静 -> 预警 -> 冲刺 -> 疲软，制造「冲→歇」的拉扯节奏。
-        if self.warning > 0 then
+        local weatherStruggle = self.config.weather and self.config.weather.struggleMul or 1
+        if self.fake > 0 then
+            -- 假动作：鱼突然变向（不冲刺），跟错方向张力上涨
+            self.fake = self.fake - dt
+            if self.fake <= 0 then
+                self.struggleTimer = fish.struggle * weatherStruggle
+            end
+        elseif self.warning > 0 then
             self.warning = self.warning - dt
             if self.warning <= 0 then
                 self.direction = -self.direction
@@ -210,9 +218,29 @@ function Session:_tickReeling(dt)
             if self.struggleTimer <= 0 then
                 -- 垂死挣扎：体力不足 30% 时冲刺更频繁，最后时刻最紧张。
                 local frantic = self.stamina < self.fish.stamina * 0.3
-                self.struggleTimer = fish.struggle * (frantic and 0.55 or 1)
-                self.warning = .4
+                -- 30% 概率假动作（突然变向），否则正常冲刺
+                local fakeRoll = self:_rand(0, 1)
+                if fakeRoll > 0.05 and fakeRoll < 0.35 then
+                    self.direction = -self.direction
+                    self.fake = .35
+                else
+                    self.struggleTimer = fish.struggle * (frantic and 0.55 or 1) * weatherStruggle
+                    self.warning = .4
+                end
             end
+        end
+    end
+    -- 鱼跃出水面：随机触发，跃起时收线张力剧增，必须松手
+    if self.leap <= 0 and not self.duel and not self.lesson and self.surge <= 0 and self.warning <= 0 and self.fake <= 0 then
+        local leapRoll = self:_rand(0, 1)
+        if leapRoll > 0.98 and leapRoll < 0.9815 then
+            self.leap = .6
+        end
+    end
+    if self.leap > 0 then
+        self.leap = self.leap - dt
+        if self.holding then
+            self.tension = math.min(1, self.tension + dt * 1.1)
         end
     end
     -- 随机快速点击 QTE：拉扯收线过程中偶尔要求快速点击，成功削鱼体力，失败涨张力
@@ -242,8 +270,10 @@ function Session:_tickReeling(dt)
     if math.abs(self.fishX) >= 1 then self.direction = -self.direction end
     local errorX = math.abs(self.fishX - self.rodX)
     local aligned = errorX <= self:TrackingRange()
+    -- 假动作期间跟错方向，张力额外上涨
+    local fakeBoost = self.fake > 0 and 0.35 or 0
     -- 冲刺时收线，张力急剧上涨，1 秒内逼近断线；预警期也有轻微上扬。
-    local load = (0.16 + speed * 0.12 + math.min(errorX, 1) * 0.15
+    local load = (0.16 + speed * 0.12 + math.min(errorX, 1) * (0.15 + fakeBoost)
         + (sprint and 0.85 or 0) + (warning and 0.12 or 0)) * BASE_TENSION / self:_tensionMax()
     if self.lesson then load = load*.50 end
     if self.duel and sprint then load = load + .66 end
