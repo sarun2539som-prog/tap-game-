@@ -322,15 +322,20 @@ function PlayerState:EnsureDaily()
 end
 function PlayerState:UpdateDaily()
     self:EnsureDaily()
+    local completed = {}
     for _, g in ipairs(self.dailyGoals) do
         if not g.done then
             local prog = 0
             if g.type == "catch" then prog = self.dailyCatch
             elseif g.type == "rare" then prog = self.dailyRare
             elseif g.type == "earn" then prog = self.dailyEarned end
-            if prog >= g.target then g.done = true end
+            if prog >= g.target then
+                g.done = true
+                completed[#completed + 1] = g
+            end
         end
     end
+    return completed
 end
 function PlayerState:ClaimDailyGoal(index)
     self:EnsureDaily()

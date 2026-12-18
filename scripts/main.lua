@@ -52,6 +52,8 @@ local lastSurge = false
 local lastEvolved = false
 local showRank = false
 local netResult = nil
+local netQuestMsg = nil
+local netDailyMsg = nil
 local adWatching = false
 local adStartMs = 0
 local lastGoals, firstReward = {}, 0
@@ -221,11 +223,17 @@ local function UseNetAt(locationId, netKind)
     local luck = EnhancedRod().luck + HookDef().luck + Bait().luck + (net.rareBonus or 0)
     netResult = player:NetCatch(locationId, luck, net.catchCount)
     -- 主线目标 + 每日 + 成就
+    netQuestMsg = nil
     local questDone = player:CheckMainQuest()
     if questDone then
-        toast = "主线目标完成：" .. questDone.name .. " +" .. questDone.reward .. " 金币"
+        netQuestMsg = "主线目标完成：" .. questDone.name .. " +" .. questDone.reward .. " 金币"
+        toast = netQuestMsg
     end
-    player:UpdateDaily()
+    local dailyDone = player:UpdateDaily()
+    netDailyMsg = nil
+    if #dailyDone > 0 then
+        netDailyMsg = "每日目标完成：" .. dailyDone[1].name .. " · 回营地领取奖励"
+    end
     lastAchievements = player:CheckAchievements()
     SaveNow()
     screen, rebuild = "net-result", true
@@ -249,6 +257,12 @@ local function NetResult()
         local names = {}
         for _, ach in ipairs(lastAchievements) do names[#names + 1] = ach.name .. " +" .. ach.reward end
         children[#children + 1] = Label("成就解锁：" .. table.concat(names, "  "), 11, gold, { textAlign = "center", marginTop = 4 })
+    end
+    if netQuestMsg then
+        children[#children + 1] = Label(netQuestMsg, 11, gold, { textAlign = "center", marginTop = 4 })
+    end
+    if netDailyMsg then
+        children[#children + 1] = Label(netDailyMsg, 11, gold, { textAlign = "center", marginTop = 4 })
     end
     return UI.Panel { width = "100%", gap = 8, children = children }
 end
@@ -414,7 +428,10 @@ local function FinishFishing()
     if questDone then
         toast = "主线目标完成：" .. questDone.name .. " +" .. questDone.reward .. " 金币"
     end
-    player:UpdateDaily()
+    local dailyDone = player:UpdateDaily()
+    if #dailyDone > 0 and not questDone then
+        toast = "每日目标完成：" .. dailyDone[1].name .. " · 回营地领取奖励"
+    end
     lastAchievements = player:CheckAchievements()
     lastGoals = player:CheckLakeGoals()
     for _,ach in ipairs(lastAchievements) do
@@ -463,7 +480,8 @@ local function SellAll()
         toast = "卖出 " .. total .. " 金币"
         player:EnsureDaily()
         player.dailyEarned = player.dailyEarned + total
-        player:UpdateDaily()
+        local dailyDone = player:UpdateDaily()
+        if #dailyDone > 0 then toast = toast .. " · 每日目标完成" end
         lastAchievements = player:CheckAchievements()
         SaveNow()
         rebuild = true
@@ -485,7 +503,8 @@ local function SellOne(index)
         toast = "卖出 " .. value .. " 金币"
         player:EnsureDaily()
         player.dailyEarned = player.dailyEarned + value
-        player:UpdateDaily()
+        local dailyDone = player:UpdateDaily()
+        if #dailyDone > 0 then toast = toast .. " · 每日目标完成" end
         lastAchievements = player:CheckAchievements()
         SaveNow(); rebuild = true
     end
