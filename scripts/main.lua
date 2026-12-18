@@ -154,6 +154,7 @@ local function BeginFishing(locationId, useSelectedMode)
     if trail then player.koiSeen = true end
     if locationId == "river" then player.visitedRiver = true end
     if trail or secretMode or locationId == "river" then SaveNow() end
+    if lesson and player.tutorialStep == 0 then player.tutorialStep = 1 end
     pointer, screen, rebuild = nil, "fishing", true
 end
 
@@ -234,6 +235,7 @@ local function FinishFishing()
     lastAchievements, lastGoals, firstReward = {}, {}, 0
     session.resultTime = 0
     if session.result ~= "caught" then return end
+    if session.lesson and player.tutorialStep == 5 then player.tutorialStep = 6 end
     local fish = session.fish
     local previousWeight = player:GetMaxWeight(fish.id)
     newWeightRecord = previousWeight > 0 and session.weight > previousWeight
@@ -808,6 +810,15 @@ local function Goals()
     return UI.Panel { width = "100%", gap = 6, children = children }
 end
 
+-- 分步骤新手教程：每一步的标题和说明，做完动作自动推进
+local TUTORIAL = {
+    { title = "瞄准鱼群", desc = "左右滑动屏幕，把准星对准水面上的鱼群" },
+    { title = "蓄力抛竿", desc = "长按下方按钮蓄力，松手把鱼饵抛出去" },
+    { title = "等待咬钩", desc = "盯住浮漂，下沉的瞬间向上滑提竿" },
+    { title = "收线遛鱼", desc = "按住收线把鱼拉近，拉力过大就松手放线" },
+    { title = "抓鱼上岸", desc = "看鱼头顶的体力条，耗尽后鱼就上钩！" },
+}
+
 local function Hint()
     local phase = session.phase
     if session.lesson then
@@ -895,7 +906,6 @@ local function FishingOverlay()
     local hint, action = Hint()
     local bottom = {}
     if session.phase == "reeling" then
-        bottom[#bottom+1] = Meter("fish-energy","体力",{103,229,187,255})
         bottom[#bottom+1] = Meter("tension-bar","拉力",gold)
     elseif idle then
         bottom[#bottom+1] = Meter("power-bar","蓄力",gold)
@@ -949,6 +959,24 @@ local function FishingOverlay()
     if quickTapPanel then
         overlayChildren[#overlayChildren+1] = UI.Panel {position="absolute",top="40%",left=0,right=0,alignItems="center",
             pointerEvents="box-none",children={quickTapPanel}}
+    end
+    -- 体力条放在鱼上方，直观看到体力耗尽鱼就上钩
+    if session.phase == "reeling" then
+        overlayChildren[#overlayChildren+1] = UI.Panel {position="absolute",top="34%",left=0,right=0,alignItems="center",
+            pointerEvents="box-none",children={
+                UI.Panel {width=200,paddingHorizontal=10,paddingVertical=6,backgroundColor=navy,borderRadius=10,
+                    children={ Meter("fish-energy","体力",{103,229,187,255}) }}}}
+    end
+    -- 分步骤教程提示卡
+    if session.lesson and player.tutorialStep >= 1 and player.tutorialStep <= 5 then
+        local t = TUTORIAL[player.tutorialStep]
+        overlayChildren[#overlayChildren+1] = UI.Panel {position="absolute",bottom="34%",left=0,right=0,alignItems="center",
+            pointerEvents="box-none",children={
+                UI.Panel {maxWidth=320,padding=14,gap=6,backgroundColor=navy,borderRadius=16,borderWidth=1,borderColor=gold,
+                    children={
+                        Label("第 " .. player.tutorialStep .. "/5 步 · " .. t.title, 15, gold, {id="tutorial-title",textAlign="center",fontWeight="bold",whiteSpace="nowrap"}),
+                        Label(t.desc, 13, ivory, {id="tutorial-desc",textAlign="center",lineHeight=1.5}),
+                    }}}}
     end
     -- 价值排行榜：右上角按钮 + Top 10 浮层
     overlayChildren[#overlayChildren+1] = UI.Panel {position="absolute",top=62,right=10,width=48,height=48,
@@ -1334,6 +1362,22 @@ function HandleUpdate(eventType, eventData)
                 lastHint = hint
             end
         elseif screen == "fishing" then
+            -- 分步骤教程：做完动作自动推进下一步（用 SetText 更新提示卡，不重建 UI，避免打断手势）
+            if session.lesson and player.tutorialStep >= 1 and player.tutorialStep < 5 then
+                local step = player.tutorialStep
+                local advance = (step == 1 and session.phase == "charging")
+                    or (step == 2 and session.phase == "casting")
+                    or (step == 3 and session.phase == "reeling")
+                    or (step == 4 and session.holding)
+                if advance then
+                    player.tutorialStep = step + 1
+                    local t = TUTORIAL[player.tutorialStep]
+                    local title = root:FindById("tutorial-title")
+                    if title then title:SetText("第 " .. player.tutorialStep .. "/5 步 · " .. t.title) end
+                    local desc = root:FindById("tutorial-desc")
+                    if desc then desc:SetText(t.desc) end
+                end
+            end
             local hint,action = Hint()
             if session.lesson and session.phase=="idle" then
                 local legend = root:FindById("lake-legend")
