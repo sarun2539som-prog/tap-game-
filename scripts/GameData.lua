@@ -223,6 +223,20 @@ GameData.achievements = {
     { id = "rod_master",  name = "装备大师", desc = "拥有全部 5 根钓竿", reward = 1500 },
 }
 
+-- 主线目标链：按顺序解锁，完成一个推进到下一个。target 类型：caught=钓到 N 种鱼 / unlock=解锁钓点 / rarity=钓到某稀有度及以上的鱼
+GameData.mainQuests = {
+    { id = "first_catch", name = "初钓成功", desc = "钓到第一条鱼", target = "caught", value = 1, reward = 50 },
+    { id = "unlock_river", name = "开拓河流", desc = "解锁河流钓点", target = "unlock", value = "river", reward = 100 },
+    { id = "catch_10", name = "渐入佳境", desc = "钓到 10 种鱼", target = "caught", value = 10, reward = 300 },
+    { id = "first_rare", name = "初见稀有", desc = "钓到一条稀有及以上的鱼", target = "rarity", value = "rare", reward = 200 },
+    { id = "unlock_coast", name = "远航海岸", desc = "解锁海岸钓点", target = "unlock", value = "coast", reward = 500 },
+    { id = "catch_25", name = "百鱼斩", desc = "钓到 25 种鱼", target = "caught", value = 25, reward = 800 },
+    { id = "unlock_deep", name = "深渊探索", desc = "解锁深海钓点", target = "unlock", value = "deep_sea", reward = 800 },
+    { id = "first_legendary", name = "传说入手", desc = "钓到一条传说及以上的鱼", target = "rarity", value = "legendary", reward = 500 },
+    { id = "unlock_ice", name = "冰封之地", desc = "解锁冰湖钓点", target = "unlock", value = "ice_lake", reward = 1000 },
+    { id = "catch_all", name = "全图鉴", desc = "钓到全部 60 种鱼", target = "caught", value = 60, reward = 3000 },
+}
+
 -- 限时鱼
 GameData.eventFish = {
     { id = "night_jellyfish", name = "夜光水母", rarity = "epic", value = 300,

@@ -1,6 +1,13 @@
 -- 玩家动态状态：金币、装备、图鉴、变异记录、钓竿强化、成就、背包、设置。纯逻辑。
 local GameData = require("GameData")
 
+-- 每日目标模板：每天刷新 3 个小任务
+local DAILY_TEMPLATES = {
+    { type = "catch", target = 5, reward = 80, name = "钓到 5 条鱼" },
+    { type = "rare", target = 1, reward = 150, name = "钓到 1 条稀有鱼" },
+    { type = "earn", target = 200, reward = 100, name = "卖鱼赚 200 金币" },
+}
+
 local PlayerState = {}
 PlayerState.__index = PlayerState
 
@@ -32,6 +39,13 @@ function PlayerState.New()
     self.aquarium = {}
     self.catchPosters = {} -- fishId -> data from the first successful catch
     self.topCatch = {} -- 价值 Top 10（单条渔获，按 value 降序）
+    self.mainQuestIndex = 0 -- 主线目标进度（完成到第几步）
+    self.caughtRarity = {} -- rarity -> true（钓到过的稀有度）
+    self.dailyDate = "" -- 每日目标日期
+    self.dailyGoals = {} -- 每日目标列表
+    self.dailyCatch = 0 -- 今天钓的鱼数
+    self.dailyRare = 0 -- 今天稀有鱼数
+    self.dailyEarned = 0 -- 今天赚的金币
     self.collectionRewards = {} -- locationId -> true（已领取集齐奖励）
     self.unlockedAchievements = {}
     self.seenTutorial = false
@@ -241,6 +255,64 @@ function PlayerState:RecordCatchValue(entry)
     end
 end
 function PlayerState:GetTopCatch() return self.topCatch end
+
+-- 主线目标链：按顺序完成
+function PlayerState:CurrentMainQuest()
+    return GameData.mainQuests[self.mainQuestIndex + 1] or nil
+end
+function PlayerState:CheckMainQuest()
+    local quest = self:CurrentMainQuest()
+    if not quest then return nil end
+    local done = false
+    if quest.target == "caught" then
+        done = self:CaughtCount() >= quest.value
+    elseif quest.target == "unlock" then
+        done = self:IsLocationUnlocked(quest.value)
+    elseif quest.target == "rarity" then
+        done = self.caughtRarity[quest.value] == true
+    end
+    if done then
+        self.mainQuestIndex = self.mainQuestIndex + 1
+        self:Earn(quest.reward)
+        return quest
+    end
+    return nil
+end
+
+-- 每日目标：每天刷新 3 个小任务
+function PlayerState:EnsureDaily()
+    local today = os.date("%Y-%m-%d")
+    if self.dailyDate ~= today then
+        self.dailyDate = today
+        self.dailyCatch, self.dailyRare, self.dailyEarned = 0, 0, 0
+        self.dailyGoals = {}
+        for i, t in ipairs(DAILY_TEMPLATES) do
+            self.dailyGoals[i] = { type = t.type, target = t.target, reward = t.reward, name = t.name, done = false, claimed = false }
+        end
+    end
+end
+function PlayerState:UpdateDaily()
+    self:EnsureDaily()
+    for _, g in ipairs(self.dailyGoals) do
+        if not g.done then
+            local prog = 0
+            if g.type == "catch" then prog = self.dailyCatch
+            elseif g.type == "rare" then prog = self.dailyRare
+            elseif g.type == "earn" then prog = self.dailyEarned end
+            if prog >= g.target then g.done = true end
+        end
+    end
+end
+function PlayerState:ClaimDailyGoal(index)
+    self:EnsureDaily()
+    local g = self.dailyGoals[index]
+    if g and g.done and not g.claimed then
+        g.claimed = true
+        self:Earn(g.reward)
+        return g.reward
+    end
+    return nil
+end
 
 -- 背包与卖鱼
 function PlayerState:AddToInventory(entry) table.insert(self.inventory, entry) end
