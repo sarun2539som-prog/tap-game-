@@ -49,6 +49,7 @@ local lastHint, lastAction
 local lastWarning = false
 local lastStrainVibe = 0
 local lastSurge = false
+local lastEvolved = false
 local lastGoals, firstReward = {}, 0
 local function NewAngler() return player:CaughtCount()==0 and not player:HasAchievement("first_catch") end
 
@@ -306,7 +307,7 @@ end
 local function PutInAquarium(index)
     if player:AddToAquarium(index) then
         SaveNow()
-        GoAquarium()
+        Toast.Show("已放入水族箱", {type="success", duration=1.5, showClose=false})
     else
         Toast.Show("水族箱已满", {type="warning", duration=1.5, showClose=false})
     end
@@ -1271,6 +1272,14 @@ function HandleUpdate(eventType, eventData)
                 lastAction = action
             end
             if session.phase == "reeling" then
+                -- 鱼进阶正反馈：体力耗完时进阶，重震 + 华丽音效 + 提示
+                if session.evolved and not lastEvolved then
+                    lastEvolved = true
+                    VibrateBig()
+                    local ch = fishingAudio and fishingAudio.channels and fishingAudio.channels.bigcatch
+                    if ch and ch.source then ch.source:Play(ch.sound, 0, ch.level) end
+                    Toast.Show("鱼进阶了！体力回满，更难对付！", {type="success", duration=2.5, showClose=false})
+                end
                 if session.warning > 0 and not lastWarning then Vibrate("medium") end
                 lastWarning = session.warning > 0
                 -- 冲刺瞬间冲击震

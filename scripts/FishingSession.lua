@@ -53,6 +53,7 @@ function Session:Reset()
     self.stamina, self.tension = 0, 0
     self.quickTap = nil
     self.fake, self.leap = 0, 0
+    self.evolved, self.advanceFlag = false, false
     self.result, self.grip = nil, nil
 end
 
@@ -196,6 +197,7 @@ function Session:_tickReeling(dt)
     else
         -- 普通鱼：平静 -> 预警 -> 冲刺 -> 疲软，制造「冲→歇」的拉扯节奏。
         local weatherStruggle = self.config.weather and self.config.weather.struggleMul or 1
+        if self.evolved then weatherStruggle = weatherStruggle * 0.72 end
         if self.fake > 0 then
             -- 假动作：鱼突然变向（不冲刺），跟错方向张力上涨
             self.fake = self.fake - dt
@@ -265,6 +267,7 @@ function Session:_tickReeling(dt)
     local speed = fish.speed * (1 - (self.config.rod and self.config.rod.speedReduce or 0))
     if self.lesson then speed = speed*.5 end
     if self.duel then speed = speed*(.63+.08*self.burstCount) end
+    if self.evolved then speed = speed*1.18 end
     if warning then speed = speed*1.5 end
     if tired then speed = speed*.55 end
     self.fishX = clamp(self.fishX + dt * self.direction * speed * (sprint and 2.4 or 1.35), -1, 1)
@@ -274,8 +277,9 @@ function Session:_tickReeling(dt)
     -- 假动作期间跟错方向，张力额外上涨
     local fakeBoost = self.fake > 0 and 0.35 or 0
     -- 冲刺时收线，张力急剧上涨，1 秒内逼近断线；预警期也有轻微上扬。
+    local evolveLoad = self.evolved and 1.12 or 1
     local load = (0.16 + speed * 0.12 + math.min(errorX, 1) * (0.15 + fakeBoost)
-        + (sprint and 0.85 or 0) + (warning and 0.12 or 0)) * BASE_TENSION / self:_tensionMax()
+        + (sprint and 0.85 or 0) + (warning and 0.12 or 0)) * BASE_TENSION / self:_tensionMax() * evolveLoad
     if self.lesson then load = load*.50 end
     if self.duel and sprint then load = load + .66 end
     self.tension = math.max(0, self.tension + dt * (self.holding and load or -0.57))
@@ -294,7 +298,18 @@ function Session:_tickReeling(dt)
             drain = .88
         end
         self.stamina = math.max(0, self.stamina - dt * drain)
-        if self.stamina <= 0 then self:_surface() end
+        if self.stamina <= 0 then
+            -- 小概率进阶：体力回满，难度更高（普通鱼，只进阶一次）
+            local evoRoll = self:_rand(0, 1)
+            if not self.evolved and not self.duel and not self.lesson and evoRoll > 0.05 and evoRoll < 0.17 then
+                self.evolved = true
+                self.advanceFlag = true
+                self.stamina = self.fish.stamina
+                self.struggleTimer = self.fish.struggle
+            else
+                self:_surface()
+            end
+        end
     end
 end
 
