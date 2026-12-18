@@ -53,6 +53,7 @@ local lastEvolved = false
 local showRank = false
 local netResult = nil
 local adWatching = false
+local adStartMs = 0
 local lastGoals, firstReward = {}, 0
 local function NewAngler() return player:CaughtCount()==0 and not player:HasAchievement("first_catch") end
 
@@ -133,14 +134,8 @@ local function ScreenHeader(title)
 end
 
 -- 看激励视频广告获得指定类型的渔网
-local function WatchAdForNet(kind)
-    local net = GameData.netById[kind] or GameData.netById.net
-    local ok, reason = player:CanWatchAd(net.id)
-    if not ok then
-        toast = reason
-        rebuild = true
-        return
-    end
+-- 通用激励视频广告：完整观看后执行 onSuccess，含 60 秒超时兑底
+local function WatchAdForReward(onSuccess)
     if adWatching then return end
     if not sdk or not sdk.ShowRewardVideoAd then
         toast = "当前环境不支持广告"
@@ -148,16 +143,14 @@ local function WatchAdForNet(kind)
         return
     end
     adWatching = true
+    adStartMs = (time and time.GetTimeSinceEpochMs and time:GetTimeSinceEpochMs()) or 0
     local completed = false
     local function finish(result)
         if completed then return end
         completed = true
         adWatching = false
         if result and result.success then
-            player:RecordWatchAd(net.id)
-            player:AddNet(net.id)
-            toast = "获得 1 张" .. net.name .. "！"
-            SaveNow()
+            onSuccess()
         else
             toast = "需完整观看广告才能获得奖励"
         end
@@ -171,6 +164,23 @@ local function WatchAdForNet(kind)
     if accepted == false and not callbackFired then
         finish({ success = false, msg = "广告暂不可用" })
     end
+end
+
+-- 看激励视频广告获得指定类型的渔网
+local function WatchAdForNet(kind)
+    local net = GameData.netById[kind] or GameData.netById.net
+    local ok, reason = player:CanWatchAd(net.id)
+    if not ok then
+        toast = reason
+        rebuild = true
+        return
+    end
+    WatchAdForReward(function()
+        player:RecordWatchAd(net.id)
+        player:AddNet(net.id)
+        toast = "获得 1 张" .. net.name .. "！"
+        SaveNow()
+    end)
 end
 
 -- 看激励视频广告获得鱼饵
@@ -183,36 +193,12 @@ local function WatchAdForBait(baitId)
         rebuild = true
         return
     end
-    if adWatching then return end
-    if not sdk or not sdk.ShowRewardVideoAd then
-        toast = "当前环境不支持广告"
-        rebuild = true
-        return
-    end
-    adWatching = true
-    local completed = false
-    local function finish(result)
-        if completed then return end
-        completed = true
-        adWatching = false
-        if result and result.success then
-            player:RecordWatchBaitAd(bait.id)
-            player.baitCount[bait.id] = (player.baitCount[bait.id] or 0) + bait.adReward
-            toast = "获得 " .. bait.adReward .. " 个" .. bait.name .. "！"
-            SaveNow()
-        else
-            toast = "需完整观看广告才能获得奖励"
-        end
-        rebuild = true
-    end
-    local callbackFired = false
-    local accepted = sdk:ShowRewardVideoAd(function(result)
-        callbackFired = true
-        finish(result)
+    WatchAdForReward(function()
+        player:RecordWatchBaitAd(bait.id)
+        player.baitCount[bait.id] = (player.baitCount[bait.id] or 0) + bait.adReward
+        toast = "获得 " .. bait.adReward .. " 个" .. bait.name .. "！"
+        SaveNow()
     end)
-    if accepted == false and not callbackFired then
-        finish({ success = false, msg = "广告暂不可用" })
-    end
 end
 
 -- 渔网捕捞：一次捕捞多条鱼（按钓点权重 + 装备运气，netKind 对应 GameData.nets）
@@ -220,72 +206,28 @@ local function UseNetAt(locationId, netKind)
     local loc = GameData.locationById[locationId]
     if not loc then return end
     local net = GameData.netById[netKind or "net"] or GameData.netById.net
+    -- 检查背包容量
+    local remaining = INVENTORY_CAPACITY - player:InventoryCount()
+    if remaining < net.catchCount then
+        toast = "背包空间不足（还差 " .. (net.catchCount - remaining) .. " 格），先去卖鱼吧"
+        rebuild = true
+        return
+    end
     if not player:UseNet(net.id) then
         toast = "没有" .. net.name .. "了，看广告可以获得"
         rebuild = true
         return
     end
     local luck = EnhancedRod().luck + HookDef().luck + Bait().luck + (net.rareBonus or 0)
-    local N = net.catchCount
-    local results = {}
-    player:EnsureDaily()
-    for _ = 1, N do
-        -- 按钓点权重选鱼
-        local entries, total = {}, 0
-        for _, entry in ipairs(loc.fish) do
-            local fish = GameData.fishById[entry.id]
-            local factor = GameData.rarityLuckFactor[fish.rarity] or 0
-            local w = entry.weight * (1 + luck * factor)
-            total = total + w
-            entries[#entries + 1] = { fish = fish, w = w }
-        end
-        local fish = entries[#entries].fish
-        local roll = math.random() * total
-        local acc = 0
-        for _, e in ipairs(entries) do
-            acc = acc + e.w
-            if roll <= acc then fish = e.fish break end
-        end
-        -- 变异
-        local mutation = "normal"
-        for m = #GameData.mutations, 1, -1 do
-            local mut = GameData.mutations[m]
-            if math.random() < mut.base * (1 + luck * 0.02) then
-                mutation = mut.id
-                break
-            end
-        end
-        local mut = GameData.mutationById[mutation]
-        -- 重量与价值
-        local weight = fish.weightMin + math.random() * (fish.weightMax - fish.weightMin)
-        if mut then weight = weight * mut.weightMult end
-        weight = math.floor(weight * 100 + 0.5) / 100
-        local weightBase = (fish.weightMin + fish.weightMax) / 2
-        local value = fish.value * weight / weightBase
-        if mut then value = value * mut.valueMult end
-        value = math.max(1, math.floor(value + 0.5))
-        -- 记录图鉴/背包/成就/每日目标
-        player:RecordCaught(fish.id)
-        player:RecordWeight(fish.id, weight)
-        player:RecordMutation(fish.id, mutation)
-        local entry = { fishId = fish.id, name = fish.name, rarity = fish.rarity, weight = weight, value = value, mutation = mutation }
-        player:AddToInventory(entry)
-        player:RecordCatchValue(entry)
-        if fish.rarity == "legendary" or fish.rarity == "mythic" or fish.rarity == "secret" then
-            player.caughtLegendary = true
-        end
-        player.dailyCatch = player.dailyCatch + 1
-        if fish.rarity ~= "common" and fish.rarity ~= "uncommon" then
-            player.dailyRare = player.dailyRare + 1
-        end
-        player.caughtRarity[fish.rarity] = true
-        results[#results + 1] = { name = fish.name, rarity = fish.rarity, weight = weight, value = value }
+    netResult = player:NetCatch(locationId, luck, net.catchCount)
+    -- 主线目标 + 每日 + 成就
+    local questDone = player:CheckMainQuest()
+    if questDone then
+        toast = "主线目标完成：" .. questDone.name .. " +" .. questDone.reward .. " 金币"
     end
-    player:CheckMainQuest()
     player:UpdateDaily()
     lastAchievements = player:CheckAchievements()
     SaveNow()
-    netResult = results
     screen, rebuild = "net-result", true
 end
 
@@ -303,6 +245,11 @@ local function NetResult()
         }, 8, { justifyContent = "space-between" })
     end
     children[#children + 1] = Label("共捕获 " .. #(netResult or {}) .. " 条 · 总价值 " .. totalValue .. " 金币", 13, C.accent, { textAlign = "center", fontWeight = "bold", marginTop = 6 })
+    if #lastAchievements > 0 then
+        local names = {}
+        for _, ach in ipairs(lastAchievements) do names[#names + 1] = ach.name .. " +" .. ach.reward end
+        children[#children + 1] = Label("成就解锁：" .. table.concat(names, "  "), 11, gold, { textAlign = "center", marginTop = 4 })
+    end
     return UI.Panel { width = "100%", gap = 8, children = children }
 end
 
@@ -1554,6 +1501,16 @@ end
 
 function HandleUpdate(eventType, eventData)
     local dt = math.min(.1, math.max(0,eventData:GetFloat("TimeStep")))
+    -- 广告超时兑底：60 秒未回调则重置，避免 adWatching 卡死
+    if adWatching and adStartMs > 0 then
+        local nowMs = (time and time.GetTimeSinceEpochMs and time:GetTimeSinceEpochMs()) or 0
+        if nowMs - adStartMs > 60000 then
+            adWatching = false
+            adStartMs = 0
+            toast = "广告超时，请重试"
+            rebuild = true
+        end
+    end
     if screen == "fishing" or screen == "grip" then
         local phase = session.phase
         local g = session.grip
