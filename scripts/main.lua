@@ -135,6 +135,12 @@ end
 -- 看激励视频广告获得指定类型的渔网
 local function WatchAdForNet(kind)
     local net = GameData.netById[kind] or GameData.netById.net
+    local ok, reason = player:CanWatchAd(net.id)
+    if not ok then
+        toast = reason
+        rebuild = true
+        return
+    end
     if adWatching then return end
     if not sdk or not sdk.ShowRewardVideoAd then
         toast = "当前环境不支持广告"
@@ -148,6 +154,7 @@ local function WatchAdForNet(kind)
         completed = true
         adWatching = false
         if result and result.success then
+            player:RecordWatchAd(net.id)
             player:AddNet(net.id)
             toast = "获得 1 张" .. net.name .. "！"
             SaveNow()
@@ -563,15 +570,26 @@ local function Locations()
         }
         for _, net in ipairs(GameData.nets) do
             local cnt = player:NetCount(net.id)
+            local canWatch, reason = player:CanWatchAd(net.id)
+            local subText = net.catchCount .. " 条" .. (net.rareBonus > 0 and " · 稀有↑" or "")
+            if net.dailyLimit > 0 then
+                local watched = player.netWatchCount[net.id] or 0
+                subText = subText .. " · 今日剩 " .. math.max(0, net.dailyLimit - watched) .. "/" .. net.dailyLimit
+            else
+                subText = subText .. " · 不限次"
+            end
             netChildren[#netChildren+1] = Row({
                 Label(net.name, 13, C.ink, { fontWeight = "bold", whiteSpace = "nowrap", width = 76 }),
-                Label(net.catchCount .. " 条" .. (net.rareBonus > 0 and " · 稀有↑" or ""), 10, C.sub, { whiteSpace = "nowrap", flexGrow = 1 }),
+                Label(subText, 10, C.sub, { whiteSpace = "nowrap", flexGrow = 1 }),
                 Label("x" .. cnt, 11, C.accent, { whiteSpace = "nowrap" }),
             }, 6)
             netChildren[#netChildren+1] = Row({
-                Slot(Button("看广告获得", "watch-net-" .. net.id, function() WatchAdForNet(net.id) end, true)),
+                Slot(Button("看广告", "watch-net-" .. net.id, function() WatchAdForNet(net.id) end, canWatch)),
                 Slot(Button("撒网", "use-net-" .. net.id, function() UseNetAt(player.selectedLocation, net.id) end, cnt > 0)),
             }, 8)
+            if not canWatch then
+                netChildren[#netChildren+1] = Label(reason, 10, danger, { textAlign = "center" })
+            end
         end
         children[#children+1] = UI.Panel { width = "100%", padding = 12, gap = 6,
             backgroundColor = C.paper2, borderWidth = 1, borderColor = C.line, borderRadius = 3,

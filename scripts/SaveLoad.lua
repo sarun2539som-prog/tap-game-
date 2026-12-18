@@ -13,7 +13,7 @@ local FIELDS = {
     "baitCount", "rodEnhance", "selectedLocation", "unlockedLocations", "locationMode",
     "caught", "maxWeight", "maxWeightEver", "caughtLegendary", "caughtMutation", "bestMutation",
     "inventory", "aquarium", "catchPosters", "collectionRewards", "unlockedAchievements", "seenTutorial", "vibration", "volume", "muted", "topCatch",
-    "mainQuestIndex", "caughtRarity", "dailyDate", "dailyGoals", "dailyCatch", "dailyRare", "dailyEarned", "tutorialStep", "nets", "bigNets", "goldenNets",
+    "mainQuestIndex", "caughtRarity", "dailyDate", "dailyGoals", "dailyCatch", "dailyRare", "dailyEarned", "tutorialStep", "nets", "bigNets", "goldenNets", "netDailyDate", "netWatchCount",
 }
 
 --- 保存玩家状态，返回是否成功。

@@ -26,11 +26,11 @@ for _, mutation in ipairs(GameData.mutations) do GameData.mutationById[mutation.
 -- 变异稀有度排序（价值倍数越大越稀有）
 GameData.mutationRank = { normal = 0, shiny = 1, giant = 1, golden = 2, mythic = 3 }
 
--- 渔网道具：看广告获得，撒网一次捕抓多条鱼（rareBonus 为稀有鱼概率加成）
+-- 渔网道具：看广告获得，撒网一次捕抓多条鱼（rareBonus 为稀有鱼概率加成；dailyLimit 为每日看广告次数上限，0=无限；maxHold 为持有上限）
 GameData.nets = {
-    { id = "net",    name = "渔网",     catchCount = 5,  rareBonus = 0 },
-    { id = "big",    name = "大渔网",   catchCount = 10, rareBonus = 0 },
-    { id = "golden", name = "黄金渔网", catchCount = 20, rareBonus = 30 },
+    { id = "net",    name = "渔网",     catchCount = 5,  rareBonus = 0,  dailyLimit = 0, maxHold = 3 },
+    { id = "big",    name = "大渔网",   catchCount = 10, rareBonus = 0,  dailyLimit = 3, maxHold = 3 },
+    { id = "golden", name = "黄金渔网", catchCount = 20, rareBonus = 30, dailyLimit = 1, maxHold = 3 },
 }
 GameData.netById = {}
 for _, net in ipairs(GameData.nets) do GameData.netById[net.id] = net end
