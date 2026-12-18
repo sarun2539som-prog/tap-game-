@@ -132,8 +132,9 @@ local function ScreenHeader(title)
     }, 8, { width = "100%" })
 end
 
--- 看激励视频广告获得渔网
-local function WatchAdForNet()
+-- 看激励视频广告获得指定类型的渔网
+local function WatchAdForNet(kind)
+    local net = GameData.netById[kind] or GameData.netById.net
     if adWatching then return end
     if not sdk or not sdk.ShowRewardVideoAd then
         toast = "当前环境不支持广告"
@@ -147,11 +148,11 @@ local function WatchAdForNet()
         completed = true
         adWatching = false
         if result and result.success then
-            player:AddNet(1)
-            toast = "获得 1 张渔网！"
+            player:AddNet(net.id)
+            toast = "获得 1 张" .. net.name .. "！"
             SaveNow()
         else
-            toast = "需完整观看广告才能获得渔网"
+            toast = "需完整观看广告才能获得奖励"
         end
         rebuild = true
     end
@@ -165,17 +166,18 @@ local function WatchAdForNet()
     end
 end
 
--- 渔网捕捞：一次捕捞多条鱼（按钓点权重 + 装备运气）
-local function UseNetAt(locationId)
+-- 渔网捕捞：一次捕捞多条鱼（按钓点权重 + 装备运气，netKind 对应 GameData.nets）
+local function UseNetAt(locationId, netKind)
     local loc = GameData.locationById[locationId]
     if not loc then return end
-    if not player:UseNet() then
-        toast = "没有渔网了，看广告可以获得"
+    local net = GameData.netById[netKind or "net"] or GameData.netById.net
+    if not player:UseNet(net.id) then
+        toast = "没有" .. net.name .. "了，看广告可以获得"
         rebuild = true
         return
     end
-    local luck = EnhancedRod().luck + HookDef().luck + Bait().luck
-    local N = 5
+    local luck = EnhancedRod().luck + HookDef().luck + Bait().luck + (net.rareBonus or 0)
+    local N = net.catchCount
     local results = {}
     player:EnsureDaily()
     for _ = 1, N do
@@ -552,19 +554,28 @@ local function Locations()
     -- 渔网道具：看广告获得，撒网一次捕捞多条鱼
     do
         local netLoc = GameData.locationById[player.selectedLocation]
+        local netChildren = {
+            Row({
+                Label("渔网道具", 14, C.ink, { fontWeight = "bold" }),
+                Label("撒网点 · " .. (netLoc and netLoc.name or ""), 11, C.sub, { whiteSpace = "nowrap" }),
+            }, 8, { justifyContent = "space-between" }),
+            Label("看广告获得 · 撒网一次捕捞多条鱼", 10.5, C.sub, {}),
+        }
+        for _, net in ipairs(GameData.nets) do
+            local cnt = player:NetCount(net.id)
+            netChildren[#netChildren+1] = Row({
+                Label(net.name, 13, C.ink, { fontWeight = "bold", whiteSpace = "nowrap", width = 76 }),
+                Label(net.catchCount .. " 条" .. (net.rareBonus > 0 and " · 稀有↑" or ""), 10, C.sub, { whiteSpace = "nowrap", flexGrow = 1 }),
+                Label("x" .. cnt, 11, C.accent, { whiteSpace = "nowrap" }),
+            }, 6)
+            netChildren[#netChildren+1] = Row({
+                Slot(Button("看广告获得", "watch-net-" .. net.id, function() WatchAdForNet(net.id) end, true)),
+                Slot(Button("撒网", "use-net-" .. net.id, function() UseNetAt(player.selectedLocation, net.id) end, cnt > 0)),
+            }, 8)
+        end
         children[#children+1] = UI.Panel { width = "100%", padding = 12, gap = 6,
             backgroundColor = C.paper2, borderWidth = 1, borderColor = C.line, borderRadius = 3,
-            children = {
-                Row({
-                    Label("渔网", 14, C.ink, { fontWeight = "bold" }),
-                    Label("持有 " .. player.nets .. " 张", 12, C.accent, { whiteSpace = "nowrap" }),
-                }, 8, { justifyContent = "space-between" }),
-                Label("看广告获得 · 撒网一次捕捞 5 条鱼", 10.5, C.sub, {}),
-                Row({
-                    Slot(Button("看广告得渔网", "watch-ad-net", WatchAdForNet, true)),
-                    Slot(Button("撒网 · " .. (netLoc and netLoc.name or ""), "use-net", function() UseNetAt(player.selectedLocation) end, player.nets > 0)),
-                }, 8),
-            } }
+            children = netChildren }
     end
     if not NewAngler() and not player.koiWon then
         children[#children+1] = Button("晨曦湖 · 追踪金影","track-koi",function() BeginFishing("lake") end)

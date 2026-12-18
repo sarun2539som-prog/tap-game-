@@ -46,7 +46,9 @@ function PlayerState.New()
     self.dailyCatch = 0 -- 今天钓的鱼数
     self.dailyRare = 0 -- 今天稀有鱼数
     self.dailyEarned = 0 -- 今天赚的金币
-    self.nets = 0 -- 渔网数量（看广告获得）
+    self.nets = 0 -- 渔网（5 条）
+    self.bigNets = 0 -- 大渔网（10 条）
+    self.goldenNets = 0 -- 黄金渔网（20 条 + 稀有提升）
     self.collectionRewards = {} -- locationId -> true（已领取集齐奖励）
     self.unlockedAchievements = {}
     self.seenTutorial = false
@@ -317,10 +319,28 @@ function PlayerState:ClaimDailyGoal(index)
 end
 
 -- 渔网道具：看广告获得，一次捕捞多条鱼
-function PlayerState:AddNet(n) self.nets = self.nets + (n or 1) end
-function PlayerState:UseNet()
-    if self.nets <= 0 then return false end
-    self.nets = self.nets - 1
+function PlayerState:NetCount(kind)
+    if kind == "big" then return self.bigNets
+    elseif kind == "golden" then return self.goldenNets
+    else return self.nets end
+end
+function PlayerState:AddNet(kind, n)
+    n = n or 1
+    if kind == "big" then self.bigNets = self.bigNets + n
+    elseif kind == "golden" then self.goldenNets = self.goldenNets + n
+    else self.nets = self.nets + n end
+end
+function PlayerState:UseNet(kind)
+    if kind == "big" then
+        if self.bigNets <= 0 then return false end
+        self.bigNets = self.bigNets - 1
+    elseif kind == "golden" then
+        if self.goldenNets <= 0 then return false end
+        self.goldenNets = self.goldenNets - 1
+    else
+        if self.nets <= 0 then return false end
+        self.nets = self.nets - 1
+    end
     return true
 end
 
