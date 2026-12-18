@@ -51,6 +51,8 @@ function PlayerState.New()
     self.goldenNets = 0 -- 黄金渔网（20 条 + 稀有提升）
     self.netDailyDate = "" -- 每日渔网广告刷新日期
     self.netWatchCount = {} -- netId -> 今天看广告次数
+    self.baitAdDate = "" -- 每日鱼饵广告刷新日期
+    self.baitAdCount = {} -- baitId -> 今天看广告次数
     self.collectionRewards = {} -- locationId -> true（已领取集齐奖励）
     self.unlockedAchievements = {}
     self.seenTutorial = false
@@ -371,6 +373,30 @@ end
 function PlayerState:RecordWatchAd(netId)
     self:EnsureNetDaily()
     self.netWatchCount[netId] = (self.netWatchCount[netId] or 0) + 1
+end
+
+-- 每日鱼饵广告次数刷新
+function PlayerState:EnsureBaitAdDaily()
+    local today = os.date("%Y-%m-%d")
+    if self.baitAdDate ~= today then
+        self.baitAdDate = today
+        self.baitAdCount = {}
+    end
+end
+-- 是否还能看广告获得某鱼饵（返回 ok, 失败原因）
+function PlayerState:CanWatchBaitAd(baitId)
+    self:EnsureBaitAdDaily()
+    local bait = GameData.baitById[baitId]
+    if not bait then return false, "未知鱼饵" end
+    local watched = self.baitAdCount[baitId] or 0
+    if bait.adDailyLimit > 0 and watched >= bait.adDailyLimit then
+        return false, "今天已看满 " .. bait.adDailyLimit .. " 次" .. bait.name .. "广告"
+    end
+    return true, ""
+end
+function PlayerState:RecordWatchBaitAd(baitId)
+    self:EnsureBaitAdDaily()
+    self.baitAdCount[baitId] = (self.baitAdCount[baitId] or 0) + 1
 end
 
 -- 背包与卖鱼

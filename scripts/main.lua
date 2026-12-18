@@ -173,6 +173,48 @@ local function WatchAdForNet(kind)
     end
 end
 
+-- 看激励视频广告获得鱼饵
+local function WatchAdForBait(baitId)
+    local bait = GameData.baitById[baitId]
+    if not bait or not (bait.adReward and bait.adReward > 0) then return end
+    local ok, reason = player:CanWatchBaitAd(bait.id)
+    if not ok then
+        toast = reason
+        rebuild = true
+        return
+    end
+    if adWatching then return end
+    if not sdk or not sdk.ShowRewardVideoAd then
+        toast = "当前环境不支持广告"
+        rebuild = true
+        return
+    end
+    adWatching = true
+    local completed = false
+    local function finish(result)
+        if completed then return end
+        completed = true
+        adWatching = false
+        if result and result.success then
+            player:RecordWatchBaitAd(bait.id)
+            player.baitCount[bait.id] = (player.baitCount[bait.id] or 0) + bait.adReward
+            toast = "获得 " .. bait.adReward .. " 个" .. bait.name .. "！"
+            SaveNow()
+        else
+            toast = "需完整观看广告才能获得奖励"
+        end
+        rebuild = true
+    end
+    local callbackFired = false
+    local accepted = sdk:ShowRewardVideoAd(function(result)
+        callbackFired = true
+        finish(result)
+    end)
+    if accepted == false and not callbackFired then
+        finish({ success = false, msg = "广告暂不可用" })
+    end
+end
+
 -- 渔网捕捞：一次捕捞多条鱼（按钓点权重 + 装备运气，netKind 对应 GameData.nets）
 local function UseNetAt(locationId, netKind)
     local loc = GameData.locationById[locationId]
@@ -722,6 +764,20 @@ local function Shop()
                 card[#card + 1] = UI.Panel { width = "100%", marginTop = 4,
                     children = { Button(label, "bait-" .. def.id,
                         function() if amount > 0 then SelectBait(def.id) else BuyBait(def.id) end end, amount > 0) } }
+            end
+            -- 付费鱼饵可看广告获得
+            if def.adReward and def.adReward > 0 then
+                local canWatch, reason = player:CanWatchBaitAd(def.id)
+                local watchText = "看广告得 " .. def.adReward .. " 个"
+                if def.adDailyLimit > 0 then
+                    local watched = player.baitAdCount[def.id] or 0
+                    watchText = watchText .. " · 今日剩 " .. math.max(0, def.adDailyLimit - watched) .. "/" .. def.adDailyLimit
+                end
+                card[#card + 1] = UI.Panel { width = "100%", marginTop = 4,
+                    children = { Button(watchText, "bait-ad-" .. def.id, function() WatchAdForBait(def.id) end, canWatch) } }
+                if not canWatch then
+                    card[#card + 1] = Label(reason, 10, danger, { textAlign = "center" })
+                end
             end
             children[#children + 1] = UI.Panel { width = "100%", padding = 12, gap = 5,
                 backgroundColor = equipped and C.paper2 or C.paper, borderWidth = 1,
