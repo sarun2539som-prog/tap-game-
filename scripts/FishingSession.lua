@@ -243,10 +243,11 @@ function Session:_tickReeling(dt)
             self.tension = math.min(1, self.tension + dt * 1.1)
         end
     end
-    -- 随机快速点击 QTE：拉扯收线过程中偶尔要求快速点击，成功削鱼体力，失败涨张力
-    if not self.quickTap and not self.duel and not self.lesson and self.surge <= 0 and self.holding then
-        if self:_rand(0, 1) < 0.003 then
-            self.quickTap = { time = 1.8, hits = 0, required = 5 }
+    -- 随机快速点击 QTE：拉扯过程中随机弹出快速点击，成功削鱼体力，失败涨张力
+    if not self.quickTap and not self.duel and not self.lesson and self.surge <= 0 and self.fake <= 0 and self.leap <= 0 then
+        local tapRoll = self:_rand(0, 1)
+        if tapRoll > 0.05 and tapRoll < 0.056 then
+            self.quickTap = { time = 2.5, hits = 0, required = 5 }
         end
     end
     if self.quickTap then
