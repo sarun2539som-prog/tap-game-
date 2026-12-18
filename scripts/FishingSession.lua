@@ -51,6 +51,7 @@ function Session:Reset()
     self.elapsed, self.slack, self.surge = 0, 0, 0
     self.warning, self.tired = 0, 0
     self.stamina, self.tension = 0, 0
+    self.quickTap = nil
     self.result, self.grip = nil, nil
 end
 
@@ -165,6 +166,18 @@ function Session:SafeLimit()
     return math.min(0.90, 0.74 + bonus * 0.16)
 end
 
+-- 快速点击 QTE：玩家点击一次，集满 required 次削鱼体力并结束
+function Session:QuickTap()
+    if not self.quickTap or self.phase ~= PHASE.reeling then return false end
+    self.quickTap.hits = self.quickTap.hits + 1
+    if self.quickTap.hits >= self.quickTap.required then
+        self.stamina = math.max(0, self.stamina - 2.5)
+        self.quickTap = nil
+        return true
+    end
+    return false
+end
+
 function Session:_tickReeling(dt)
     local fish = self.fish
     self.elapsed = self.elapsed + dt
@@ -200,6 +213,21 @@ function Session:_tickReeling(dt)
                 self.struggleTimer = fish.struggle * (frantic and 0.55 or 1)
                 self.warning = .4
             end
+        end
+    end
+    -- 随机快速点击 QTE：拉扯收线过程中偶尔要求快速点击，成功削鱼体力，失败涨张力
+    if not self.quickTap and not self.duel and not self.lesson and self.surge <= 0 and self.holding then
+        if self:_rand(0, 1) < 0.003 then
+            self.quickTap = { time = 1.8, hits = 0, required = 5 }
+        end
+    end
+    if self.quickTap then
+        self.quickTap.time = self.quickTap.time - dt
+        if self.quickTap.time <= 0 then
+            if self.quickTap.hits < self.quickTap.required then
+                self.tension = math.min(1, self.tension + 0.3)
+            end
+            self.quickTap = nil
         end
     end
     local sprint = self.surge > 0
