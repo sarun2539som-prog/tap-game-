@@ -112,6 +112,24 @@ local function GoAquarium()
 end
 local function GoGoals() screen, rebuild = "goals", true end
 
+-- 通用界面标题栏：左上角返回键 + 居中标题
+local function ScreenHeader(title)
+    return Row({
+        UI.Button {
+            id = "back-home", text = "‹", width = 44, height = 38, flexShrink = 0,
+            fontSize = 26, fontWeight = "bold", lineHeight = 1,
+            borderWidth = 1, borderColor = C.ink, borderRadius = 8,
+            backgroundColor = C.paper, textColor = C.ink,
+            hoverBackgroundColor = C.paper2, pressedBackgroundColor = C.accentDim,
+            boxShadow = false, hoverBoxShadow = false, pressedBoxShadow = false,
+            backgroundGradient = false, hoverBackgroundGradient = false, pressedBackgroundGradient = false,
+            onClick = function() GoHome() Widgets.clickSound() end,
+        },
+        Label(title, 18, C.ink, { fontWeight = "bold", textAlign = "center", flexGrow = 1, flexBasis = 0 }),
+        UI.Panel { width = 44, flexShrink = 0 },
+    }, 8, { width = "100%" })
+end
+
 -- 浮在当前页面上，滚动到任一钓点也能看见。连续点击只保留最新一条。
 local function InsufficientCoins()
     Toast.GetGlobal({position="top", maxToasts=1, toastWidth=110, toastHeight=40,
@@ -405,7 +423,7 @@ local function Home()
 end
 
 local function Locations()
-    local children = { Label("选择钓点", 18, C.ink, { fontWeight = "bold", textAlign = "center" }) }
+    local children = { ScreenHeader("选择钓点") }
     if not NewAngler() and not player.koiWon then
         children[#children+1] = Button("晨曦湖 · 追踪金影","track-koi",function() BeginFishing("lake") end)
     end
@@ -444,7 +462,6 @@ local function Locations()
     if toast then
         children[#children + 1] = Label(toast, 10.5, C.accent, { textAlign = "center", marginTop = 2 })
     end
-    children[#children + 1] = UI.Panel { width = "100%", marginTop = 4, children = { Button("返 回", "back-home", GoHome, true) } }
     return UI.Panel { width = "100%", gap = 10, children = children }
 end
 
@@ -465,7 +482,7 @@ end
 
 local function Shop()
     local children = {
-        Label("商店", 18, C.ink, { fontWeight = "bold", textAlign = "center" }),
+        ScreenHeader("商店"),
         Label("金币 " .. player.coins, 14, C.accent, { textAlign = "center", fontWeight = "bold" }),
         Row({ ShopTab("钓竿", "rod"), ShopTab("鱼线", "line"), ShopTab("鱼钩", "hook") }, 6),
         Row({ ShopTab("浮标", "float"), ShopTab("鱼饵", "bait") }, 6),
@@ -540,13 +557,12 @@ local function Shop()
                 borderColor = equipped and C.accent or C.line, borderRadius = 3, children = card }
         end
     end
-    children[#children + 1] = UI.Panel { width = "100%", marginTop = 4, children = { Button("返 回", "back-home", GoHome, true) } }
     return UI.Panel { width = "100%", gap = 10, children = children }
 end
 
 local function Collection()
     local children = {
-        Label("图鉴", 18, C.ink, { fontWeight = "bold", textAlign = "center" }),
+        ScreenHeader("图鉴"),
         Label(player.koiWon and "黄金锦鲤 · 挑战成功" or player.koiSeen and
             "神话线索 · 晨曦湖的金色鱼影。左右滑动对准，金圈变绿时松手。" or "湖畔传闻 · 一条金色锦鲤藏在晨曦湖",12,C.green),
         Label("已发现 " .. player:CaughtCount() .. " / " .. player:TotalFish() .. " 种 · 灰色剪影是还没钓到的鱼", 10.5, C.sub, { textAlign = "center" }),
@@ -609,13 +625,12 @@ local function Collection()
             children[#children + 1] = Row(rowCards, 8, { alignItems = "stretch" })
         end
     end
-    children[#children + 1] = UI.Panel { width = "100%", marginTop = 4, children = { Button("返 回", "back-home", GoHome, true) } }
     return UI.Panel { width = "100%", gap = 6, children = children }
 end
 
 local function Inventory()
     local children = {
-        Label("背包", 18, C.ink, { fontWeight = "bold", textAlign = "center" }),
+        ScreenHeader("背包"),
         Label("容量 " .. player:InventoryCount() .. " / " .. INVENTORY_CAPACITY .. " · 总价值 " .. player:InventoryValue() .. " 金币", 11, C.sub, { textAlign = "center" }),
     }
     for i, entry in ipairs(player.inventory) do
@@ -640,7 +655,6 @@ local function Inventory()
         children[#children + 1] = UI.Panel { width = "100%", marginTop = 6,
             children = { Button("全 部 卖 出", "sell-all", SellAll) } }
     end
-    children[#children + 1] = UI.Panel { width = "100%", marginTop = 4, children = { Button("返 回", "back-home", GoHome, true) } }
     return UI.Panel { width = "100%", gap = 8, children = children }
 end
 
@@ -683,7 +697,7 @@ end
 
 local function Achievements()
     local children = {
-        Label("营地目标", 18, C.ink, { fontWeight = "bold", textAlign = "center" }),
+        ScreenHeader("营地目标"),
         Label("收集 3 种鱼  ·  "..(player.goalRewards.species and "面包饵已领取" or math.min(3,player:CaughtCount()).."/3  ·  面包饵 ×2"),12,C.green),
         Label("钓到 5 斤大鱼  ·  "..(player.goalRewards.weight and "已获得强化券" or "强化抵扣 50 金币"),12,C.green),
         Label("探索翡翠河流  ·  "..(player.visitedRiver and "已抵达" or "解锁新鱼群"),12,C.green),
@@ -699,13 +713,12 @@ local function Achievements()
             Label("+" .. ach.reward, 10, unlocked and C.accent or C.sub, { whiteSpace = "nowrap" }),
         }, 8)
     end
-    children[#children + 1] = UI.Panel { width = "100%", marginTop = 4, children = { Button("返 回", "back-home", GoHome, true) } }
     return UI.Panel { width = "100%", gap = 6, children = children }
 end
 
 local function RecordsScreen()
     local children = {
-        Label("我的记录", 18, C.ink, { fontWeight = "bold", textAlign = "center" }),
+        ScreenHeader("我的记录"),
         Label("本机历史最佳成绩", 11, C.sub, { textAlign = "center" }),
     }
     local bestMutationName = "无"
@@ -729,7 +742,6 @@ local function RecordsScreen()
             backgroundColor = C.paper2, borderWidth = 1, borderColor = C.line, borderRadius = 3,
             children = { Label(record[1], 11, C.sub, {}), Label(record[2], 16, C.ink, { fontWeight = "bold" }) } }
     end
-    children[#children + 1] = UI.Panel { width = "100%", marginTop = 4, children = { Button("返 回", "back-home", GoHome, true) } }
     return UI.Panel { width = "100%", gap = 8, children = children }
 end
 
@@ -754,7 +766,7 @@ local function Settings()
     local silent = player.muted or player.volume == 0
     local level = silent and 0 or player.volume
     return UI.Panel { width = "100%", minHeight = 388, gap = 12, children = {
-        Label("设置", 18, C.ink, { fontWeight = "bold", textAlign = "center" }),
+        ScreenHeader("设置"),
         Row({ Label("游戏总音量", 14, C.ink, {whiteSpace="nowrap"}),
             Label(level .. "%", 15, C.ink, {id="volume-value",whiteSpace="nowrap",fontWeight="bold"}) }, 8,
             {justifyContent="space-between"}),
@@ -771,14 +783,13 @@ local function Settings()
             { justifyContent = "space-between" }),
         UI.Panel { width = "100%", children = { Button(player.vibration and "关 闭 震 动" or "开 启 震 动", "toggle-vibration", ToggleVibration, true) } },
         Label("存档会在钓鱼、买卖、解锁后自动保存", 10, C.sub, { textAlign = "center" }),
-        UI.Panel { width = "100%", marginTop = 4, children = { Button("返 回", "back-home", GoHome, true) } },
     } }
 end
 
 local function Goals()
     player:EnsureDaily()
     player:UpdateDaily()
-    local children = { Label("目标", 18, C.ink, { fontWeight = "bold", textAlign = "center" }) }
+    local children = { ScreenHeader("目标") }
     -- 主线目标
     local quest = player:CurrentMainQuest()
     children[#children + 1] = Label("主线目标", 13, C.ink, { fontWeight = "bold", marginTop = 6 })
@@ -806,7 +817,6 @@ local function Goals()
         children[#children + 1] = Row(rowChildren, 8, { justifyContent = "space-between" })
     end
     children[#children + 1] = Label("每天 0 点刷新", 10, C.sub, { textAlign = "center", marginTop = 4 })
-    children[#children + 1] = UI.Panel { width = "100%", marginTop = 4, children = { Button("返 回", "back-home", GoHome, true) } }
     return UI.Panel { width = "100%", gap = 6, children = children }
 end
 
