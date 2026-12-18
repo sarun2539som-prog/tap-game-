@@ -49,6 +49,7 @@ function PlayerState.New()
     self.collectionRewards = {} -- locationId -> true（已领取集齐奖励）
     self.unlockedAchievements = {}
     self.seenTutorial = false
+    self.tutorialStep = 0 -- 分步骤教程进度（0=未开始,1~5=步骤,6=完成）
     self.koiSeen, self.koiWon, self.visitedRiver = false, false, false
     self.goalRewards, self.rodCredit = {}, 0
     self.vibration = true
