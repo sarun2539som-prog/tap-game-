@@ -46,6 +46,7 @@ function PlayerState.New()
     self.dailyCatch = 0 -- 今天钓的鱼数
     self.dailyRare = 0 -- 今天稀有鱼数
     self.dailyEarned = 0 -- 今天赚的金币
+    self.nets = 0 -- 渔网数量（看广告获得）
     self.collectionRewards = {} -- locationId -> true（已领取集齐奖励）
     self.unlockedAchievements = {}
     self.seenTutorial = false
@@ -313,6 +314,14 @@ function PlayerState:ClaimDailyGoal(index)
         return g.reward
     end
     return nil
+end
+
+-- 渔网道具：看广告获得，一次捕捞多条鱼
+function PlayerState:AddNet(n) self.nets = self.nets + (n or 1) end
+function PlayerState:UseNet()
+    if self.nets <= 0 then return false end
+    self.nets = self.nets - 1
+    return true
 end
 
 -- 背包与卖鱼
